@@ -1,7 +1,7 @@
 /*M!999999\- enable the sandbox mode */ 
 -- MariaDB dump 10.19  Distrib 10.11.14-MariaDB, for debian-linux-gnu (x86_64)
 --
--- Host: localhost    Database: nama_database_anda
+-- Host: localhost    Database: demo_billing
 -- ------------------------------------------------------
 -- Server version	10.11.14-MariaDB-0ubuntu0.24.04.1
 
@@ -65,7 +65,7 @@ CREATE TABLE `admin_logs` (
   KEY `idx_admin` (`admin_id`),
   KEY `idx_action` (`action`),
   KEY `idx_created` (`created_at`)
-) ENGINE=InnoDB AUTO_INCREMENT=9 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=17 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -75,14 +75,22 @@ CREATE TABLE `admin_logs` (
 LOCK TABLES `admin_logs` WRITE;
 /*!40000 ALTER TABLE `admin_logs` DISABLE KEYS */;
 INSERT INTO `admin_logs` VALUES
-(1,16,'admin','LOGIN','user','16','Login ke sistem','127.0.0.1','2026-10-08 00:55:25'),
-(2,16,'admin','LOGIN','user','16','Login ke sistem','127.0.0.1','2026-10-08 09:54:07'),
-(3,16,'admin','LOGIN','user','16','Login ke sistem','127.0.0.1','2026-10-08 11:34:45'),
-(4,16,'admin','LOGIN','user','16','Login ke sistem','127.0.0.1','2026-10-08 14:25:54'),
-(5,16,'admin','INVOICE_PAID','invoice','INV/202610/0001','Konfirmasi pembayaran via tiket oleh admin','127.0.0.1','2026-10-08 14:27:06'),
-(6,16,'admin','LOGIN','user','16','Login ke sistem','127.0.0.1','2026-10-08 16:39:45'),
-(7,16,'admin','LOGIN','user','16','Login ke sistem','127.0.0.1','2026-10-10 06:43:23'),
-(8,16,'admin','LOGIN','user','16','Login ke sistem','127.0.0.1','2026-10-10 15:12:34');
+(1,19,'admin','LOGIN','user','19','Login ke sistem','127.0.0.1','2026-11-14 08:56:04'),
+(2,19,'admin','LOGIN','user','19','Login ke sistem','121.101.130.183','2026-11-15 01:03:03'),
+(3,19,'admin','LOGIN','user','19','Login ke sistem','127.0.0.1','2026-11-15 03:15:27'),
+(4,19,'admin','LOGIN','user','19','Login ke sistem','127.0.0.1','2026-11-17 03:11:18'),
+(5,19,'admin','LOGIN','user','19','Login ke sistem','165.101.25.225','2026-11-17 03:46:36'),
+(6,19,'admin','LOGIN','user','19','Login ke sistem','114.125.181.104','2026-11-17 07:06:19'),
+(7,19,'admin','LOGIN','user','19','Login ke sistem','140.213.168.16','2026-11-17 07:32:13'),
+(8,19,'admin','LOGIN','user','19','Login ke sistem','127.0.0.1','2026-11-17 10:29:40'),
+(9,19,'admin','LOGIN','user','19','Login ke sistem','121.101.130.183','2026-11-18 01:20:25'),
+(10,19,'admin','LOGIN','user','19','Login ke sistem','103.67.47.33','2026-11-18 07:44:52'),
+(11,19,'admin','LOGIN','user','19','Login ke sistem','121.101.130.183','2026-11-20 10:59:04'),
+(12,19,'admin','LOGIN','user','19','Login ke sistem','121.101.130.183','2026-11-24 11:03:17'),
+(13,19,'admin','INVOICE_PAID','invoice','INV/202610/0001','Menandai invoice sebagai LUNAS','127.0.0.1','2026-11-24 11:10:51'),
+(14,19,'admin','LOGIN','user','19','Login ke sistem','103.237.32.50','2026-11-26 09:39:29'),
+(15,19,'admin','LOGIN','user','19','Login ke sistem','103.142.240.19','2026-11-26 09:47:06'),
+(16,19,'admin','LOGIN','user','19','Login ke sistem','121.101.130.183','2026-12-01 18:03:50');
 /*!40000 ALTER TABLE `admin_logs` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -103,6 +111,7 @@ CREATE TABLE `alarm_aktif` (
   `mulai` datetime NOT NULL DEFAULT current_timestamp(),
   `selesai` datetime DEFAULT NULL,
   `status` enum('aktif','selesai') NOT NULL DEFAULT 'aktif',
+  `notif_sent` tinyint(1) DEFAULT 1,
   `penerima` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL CHECK (json_valid(`penerima`)),
   `rx_normal_count` int(11) DEFAULT 0,
   `rx_last_check` datetime DEFAULT NULL,
@@ -120,6 +129,34 @@ CREATE TABLE `alarm_aktif` (
 LOCK TABLES `alarm_aktif` WRITE;
 /*!40000 ALTER TABLE `alarm_aktif` DISABLE KEYS */;
 /*!40000 ALTER TABLE `alarm_aktif` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `alarm_masal_aktif`
+--
+
+DROP TABLE IF EXISTS `alarm_masal_aktif`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `alarm_masal_aktif` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `wilayah` varchar(100) NOT NULL,
+  `tipe` enum('DOWN','RX') NOT NULL,
+  `jumlah_down` int(11) DEFAULT 0,
+  `mulai` datetime DEFAULT current_timestamp(),
+  `terakhir_notif` datetime DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_wilayah_tipe` (`wilayah`,`tipe`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `alarm_masal_aktif`
+--
+
+LOCK TABLES `alarm_masal_aktif` WRITE;
+/*!40000 ALTER TABLE `alarm_masal_aktif` DISABLE KEYS */;
+/*!40000 ALTER TABLE `alarm_masal_aktif` ENABLE KEYS */;
 UNLOCK TABLES;
 
 --
@@ -284,12 +321,15 @@ CREATE TABLE `invoice` (
   `tgl_terbit` datetime DEFAULT NULL,
   `tgl_jatuh_tempo` datetime DEFAULT NULL,
   `tgl_bayar` datetime DEFAULT NULL,
+  `paid_by` varchar(100) DEFAULT NULL,
+  `metode_bayar` varchar(50) DEFAULT NULL,
   `viewed_at` timestamp NULL DEFAULT NULL,
+  `jatuh_tempo_sebelum` datetime DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `no_invoice` (`no_invoice`),
   KEY `pelanggan_id` (`pelanggan_id`),
   CONSTRAINT `invoice_ibfk_1` FOREIGN KEY (`pelanggan_id`) REFERENCES `pelanggan` (`id`) ON UPDATE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1935 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=1936 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -299,9 +339,9 @@ CREATE TABLE `invoice` (
 LOCK TABLES `invoice` WRITE;
 /*!40000 ALTER TABLE `invoice` DISABLE KEYS */;
 INSERT INTO `invoice` VALUES
-(1926,929,'INV/202610/0001',150000.00,'paid','2026-10-08 20:58:45','2026-11-07 20:58:45','2026-10-08 21:27:06','2026-10-08 13:59:26'),
-(1933,930,'INV/202610/0002',200000.00,'paid','2026-10-08 21:00:01','2026-11-07 21:00:01','2026-10-08 22:45:30','2026-10-08 14:49:37'),
-(1934,931,'INV/202610/0003',250000.00,'pending','2026-10-08 21:00:01','2026-11-07 21:00:01',NULL,NULL);
+(1926,929,'INV/202610/0001',150000.00,'paid','2026-10-08 20:58:45','2026-11-07 20:58:45','2026-11-24 18:05:00','Super Admin','TUNAI','2026-10-08 13:59:26','2027-01-31 23:59:59'),
+(1933,930,'INV/202610/0002',200000.00,'pending','2026-10-08 21:00:01','2027-11-25 23:59:00',NULL,NULL,NULL,'2026-10-08 14:49:37',NULL),
+(1934,931,'INV/202610/0003',250000.00,'pending','2026-10-08 21:00:01','2026-11-25 23:59:00',NULL,NULL,NULL,'2026-10-11 06:35:30',NULL);
 /*!40000 ALTER TABLE `invoice` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -726,6 +766,7 @@ CREATE TABLE `pelanggan` (
   `jatuh_tempo` datetime DEFAULT NULL,
   `status` enum('active','inactive','blocked') DEFAULT 'active',
   `tipe_pelanggan` enum('reguler','vip','fasum') DEFAULT 'reguler',
+  `ip_address` varchar(45) DEFAULT NULL,
   `is_synced` tinyint(1) DEFAULT 0,
   `status_aktif` enum('aktif','on_progress') DEFAULT 'aktif',
   `created_at` timestamp NULL DEFAULT current_timestamp(),
@@ -744,7 +785,7 @@ CREATE TABLE `pelanggan` (
   UNIQUE KEY `id_pelanggan` (`id_pelanggan`),
   KEY `paket_id` (`paket_id`),
   CONSTRAINT `pelanggan_ibfk_1` FOREIGN KEY (`paket_id`) REFERENCES `paket_internet` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB AUTO_INCREMENT=932 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=935 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -754,9 +795,11 @@ CREATE TABLE `pelanggan` (
 LOCK TABLES `pelanggan` WRITE;
 /*!40000 ALTER TABLE `pelanggan` DISABLE KEYS */;
 INSERT INTO `pelanggan` VALUES
-(929,'CUST001','Budi Santoso','Jl. Contoh No. 1, Jakarta','628123456789',1,NULL,'2027-01-31 23:59:59','active','reguler',0,'aktif','2026-10-07 13:07:06','2026-10-10 07:01:36',0,0,0,NULL,0,0,NULL,'$2y$10$ZY/ezOh4vMHRcbGTsy2MBerCC8qe2Pc7YMNsNzG5pxV5JshkX/f3u','2026-10-10 14:01:36',NULL),
-(930,'CUST002','Siti Aminah','Jl. Contoh No. 2, Jakarta','628123456790',2,NULL,'2027-01-31 00:00:00','active','reguler',0,'aktif','2026-10-07 13:07:06','2026-10-10 07:01:36',0,0,0,NULL,0,0,NULL,'$2y$10$ZY/ezOh4vMHRcbGTsy2MBerCC8qe2Pc7YMNsNzG5pxV5JshkX/f3u','2026-10-10 14:01:36',NULL),
-(931,'CUST003','Ahmad Wijaya','Jl. Contoh No. 3, Jakarta','628123456791',3,NULL,'2026-12-31 00:00:00','active','reguler',0,'aktif','2026-10-07 13:07:06','2026-10-10 07:01:36',0,0,0,NULL,0,0,NULL,'$2y$10$ZY/ezOh4vMHRcbGTsy2MBerCC8qe2Pc7YMNsNzG5pxV5JshkX/f3u','2026-10-10 14:01:36',NULL);
+(929,'CUST001','Budi Santoso','Jl. Contoh No. 1, Jakarta','628123456789',1,NULL,'2026-12-20 23:59:59','active','reguler',NULL,0,'aktif','2026-10-07 13:07:06','2026-11-24 11:10:51',0,0,0,NULL,0,0,NULL,'$2y$10$ZY/ezOh4vMHRcbGTsy2MBerCC8qe2Pc7YMNsNzG5pxV5JshkX/f3u','2026-10-10 14:01:36',NULL),
+(930,'CUST002','Siti Aminah','Jl. Contoh No. 2, Jakarta','628123456790',2,NULL,'2027-11-25 23:59:00','active','reguler',NULL,0,'aktif','2026-10-07 13:07:06','2026-10-13 04:55:29',0,0,0,NULL,0,0,NULL,'$2y$10$ZY/ezOh4vMHRcbGTsy2MBerCC8qe2Pc7YMNsNzG5pxV5JshkX/f3u','2026-10-10 14:01:36',NULL),
+(931,'CUST003','Ahmad Wijaya','Jl. Contoh No. 3, Jakarta','628123456791',3,NULL,'2026-11-25 23:59:00','active','reguler',NULL,0,'aktif','2026-10-07 13:07:06','2026-10-13 04:55:48',0,0,0,NULL,0,0,NULL,'$2y$10$ZY/ezOh4vMHRcbGTsy2MBerCC8qe2Pc7YMNsNzG5pxV5JshkX/f3u','2026-10-10 14:01:36',NULL),
+(933,'VIP-001','AKU SENDIRI','','',3,NULL,NULL,'active','vip',NULL,0,'aktif','2026-11-14 04:14:30','2026-11-14 04:14:30',0,0,0,NULL,0,0,NULL,NULL,NULL,NULL),
+(934,'FAS-001','POS KAMLING RT 001','','',NULL,NULL,NULL,'active','fasum','192.168.20.22',0,'aktif','2026-11-14 04:15:03','2026-11-14 04:15:15',0,0,0,NULL,0,0,NULL,NULL,NULL,NULL);
 /*!40000 ALTER TABLE `pelanggan` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -776,7 +819,7 @@ CREATE TABLE `pelanggan_traffic` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_pelanggan_bulan` (`pelanggan_id`,`bulan`),
   CONSTRAINT `pelanggan_traffic_ibfk_1` FOREIGN KEY (`pelanggan_id`) REFERENCES `pelanggan` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=10011 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=10012 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -804,7 +847,7 @@ CREATE TABLE `pengaturan` (
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `key_setting` (`key_setting`)
-) ENGINE=InnoDB AUTO_INCREMENT=43 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=49 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -814,11 +857,14 @@ CREATE TABLE `pengaturan` (
 LOCK TABLES `pengaturan` WRITE;
 /*!40000 ALTER TABLE `pengaturan` DISABLE KEYS */;
 INSERT INTO `pengaturan` VALUES
-(38,'company_name','Demo WIFI',NULL,'2026-10-07 13:07:11','2026-10-07 19:19:36'),
-(39,'company_tagline','internet wus wus',NULL,'2026-10-07 13:07:11','2026-10-07 19:19:00'),
-(40,'company_phone','628123456789',NULL,'2026-10-07 13:07:11','2026-10-07 13:07:11'),
+(38,'company_name','DEMO WIFI',NULL,'2026-10-07 13:07:11','2026-10-11 13:17:29'),
+(39,'company_tagline','Internet Wus Wus',NULL,'2026-10-07 13:07:11','2026-10-11 13:05:37'),
+(40,'company_phone','628123456789',NULL,'2026-10-07 13:07:11','2026-10-11 13:14:30'),
 (41,'telegram_notification_enabled','0',NULL,'2026-10-07 13:07:11','2026-10-07 13:07:11'),
-(42,'telegram_bot_token','YOUR_BOT_TOKEN_HERE',NULL,'2026-10-07 13:07:11','2026-10-07 13:07:11');
+(42,'telegram_bot_token','YOUR_BOT_TOKEN_HERE',NULL,'2026-10-07 13:07:11','2026-10-07 13:07:11'),
+(43,'company_logo','uploads/logo/logo_1791689965.png',NULL,'2026-10-11 03:42:20','2026-10-11 03:42:20'),
+(44,'company_favicon','',NULL,'2026-10-11 03:42:20','2026-10-15 07:12:15'),
+(48,'wa_number','6282298411981',NULL,'2026-11-15 07:25:42','2026-11-15 07:25:42');
 /*!40000 ALTER TABLE `pengaturan` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -831,7 +877,7 @@ DROP TABLE IF EXISTS `pengeluaran`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `pengeluaran` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
-  `jenis` enum('rutin','maintenance','bagi_hasil','psb') NOT NULL,
+  `jenis` enum('rutin','maintenance','bagi_hasil','psb','zakat') DEFAULT NULL,
   `investor_id` int(11) DEFAULT NULL,
   `keterangan` text DEFAULT NULL,
   `jumlah` decimal(15,2) NOT NULL,
@@ -1030,8 +1076,8 @@ CREATE TABLE `routers` (
 LOCK TABLES `routers` WRITE;
 /*!40000 ALTER TABLE `routers` DISABLE KEYS */;
 INSERT INTO `routers` VALUES
-(1,'ROUTER_PUSAT','192.168.1.1',8728,'admin','password','Kantor Pusat','active',NULL,'2026-10-07 13:06:48',NULL,NULL,NULL,'offline','2026-10-07 21:26:27',NULL),
-(2,'ROUTER_CABANG','192.168.2.1',8728,'admin','password','Cabang','active',NULL,'2026-10-07 13:06:48',NULL,NULL,NULL,'offline','2026-10-07 21:26:42',NULL);
+(1,'ROUTER_PUSAT','192.168.1.1',8728,'admin','password','Kantor Pusat','inactive',NULL,'2026-10-07 13:06:48',NULL,NULL,NULL,'offline','2026-10-13 10:46:41',NULL),
+(2,'ROUTER_CABANG','192.168.2.1',8728,'admin','admin','Cabang','inactive',NULL,'2026-10-07 13:06:48',NULL,NULL,NULL,'offline','2026-11-05 11:40:42',NULL);
 /*!40000 ALTER TABLE `routers` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -1050,7 +1096,7 @@ CREATE TABLE `settings` (
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `setting_key` (`setting_key`)
-) ENGINE=InnoDB AUTO_INCREMENT=41 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=56 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1060,10 +1106,11 @@ CREATE TABLE `settings` (
 LOCK TABLES `settings` WRITE;
 /*!40000 ALTER TABLE `settings` DISABLE KEYS */;
 INSERT INTO `settings` VALUES
-(35,'genieacs_url','http://YOUR_ACS_IP:7557','2026-10-07 13:10:10','2026-10-07 19:53:30'),
-(36,'genieacs_username','','2026-10-07 13:10:10','2026-10-07 13:10:10'),
-(37,'genieacs_password','','2026-10-07 13:10:10','2026-10-07 13:10:10'),
-(38,'genieacs_timeout','30','2026-10-07 13:10:10','2026-10-07 19:53:30');
+(35,'genieacs_url','http://192.168.1.1:7557','2026-10-07 13:10:10','2026-10-14 03:42:55'),
+(36,'genieacs_username','','2026-10-07 13:10:10','2026-10-14 03:42:55'),
+(37,'genieacs_password','','2026-10-07 13:10:10','2026-10-14 03:42:55'),
+(38,'genieacs_timeout','5','2026-10-07 13:10:10','2026-10-14 03:42:55'),
+(47,'company_favicon','uploads/favicon/favicon_1791710470.png','2026-10-13 10:22:31','2026-10-13 10:28:47');
 /*!40000 ALTER TABLE `settings` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -1084,7 +1131,7 @@ CREATE TABLE `settings_log` (
   PRIMARY KEY (`id`),
   KEY `idx_key` (`setting_key`),
   KEY `idx_time` (`changed_at`)
-) ENGINE=InnoDB AUTO_INCREMENT=15 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=29 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1093,9 +1140,6 @@ CREATE TABLE `settings_log` (
 
 LOCK TABLES `settings_log` WRITE;
 /*!40000 ALTER TABLE `settings_log` DISABLE KEYS */;
-INSERT INTO `settings_log` VALUES
-(13,'genieacs_url','http://YOUR_ACS_IP:7557','http://YOUR_ACS_IP:7557','admin','2026-10-07 19:53:30'),
-(14,'genieacs_timeout','30','30','admin','2026-10-07 19:53:30');
 /*!40000 ALTER TABLE `settings_log` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -1240,7 +1284,7 @@ CREATE TABLE `ticket_replies` (
   KEY `user_id` (`user_id`),
   CONSTRAINT `ticket_replies_ibfk_1` FOREIGN KEY (`ticket_id`) REFERENCES `tickets` (`id`) ON DELETE CASCADE,
   CONSTRAINT `ticket_replies_ibfk_2` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=67 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=68 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1249,8 +1293,6 @@ CREATE TABLE `ticket_replies` (
 
 LOCK TABLES `ticket_replies` WRITE;
 /*!40000 ALTER TABLE `ticket_replies` DISABLE KEYS */;
-INSERT INTO `ticket_replies` VALUES
-(66,103,16,'✅ Pembayaran untuk invoice INV/202610/0001 telah dikonfirmasi. Jatuh tempo telah diperpanjang ke bulan berikutnya. Terima kasih.',NULL,'2026-10-08 21:27:06');
 /*!40000 ALTER TABLE `ticket_replies` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -1287,7 +1329,7 @@ CREATE TABLE `tickets` (
 LOCK TABLES `tickets` WRITE;
 /*!40000 ALTER TABLE `tickets` DISABLE KEYS */;
 INSERT INTO `tickets` VALUES
-(103,'TCK/20261008/3641',929,'Konfirmasi Pembayaran - Invoice INV/202610/0001','Saya telah melakukan pembayaran untuk invoice INV/202610/0001 sebesar Rp 150.000\n\nDetail Pembayaran:\n- No Invoice: INV/202610/0001\n- Jumlah: Rp 150.000\n- Tanggal Transfer: 08-10-2026\n\nCatatan: sudah bayar\n\n📎 Bukti Pembayaran: https://your-domain.com/uploads/bukti_pembayaran/20261008_212512_air_1.jpg\n\nMohon segera dikonfirmasi. Terima kasih.','medium','closed','uploads/bukti_pembayaran/20261008_212512_air_1.jpg',NULL,'2026-10-08 21:25:12','2026-10-08 21:27:06');
+(103,'TCK/20261008/3641',929,'Konfirmasi Pembayaran - Invoice INV/202610/0001','Saya telah melakukan pembayaran untuk invoice INV/202610/0001 sebesar Rp 150.000\n\nDetail Pembayaran:\n- No Invoice: INV/202610/0001\n- Jumlah: Rp 150.000\n- Tanggal Transfer: 08-10-2026\n\nCatatan: sudah bayar\n\n📎 Bukti Pembayaran: https://demo.atmopro.my.id/uploads/bukti_pembayaran/20261008_212512_air_1.jpg\n\nMohon segera dikonfirmasi. Terima kasih.','medium','in_progress','uploads/bukti_pembayaran/20261008_212512_air_1.jpg',NULL,'2026-10-08 21:25:12','2026-10-16 19:21:55');
 /*!40000 ALTER TABLE `tickets` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -1385,7 +1427,7 @@ CREATE TABLE `users` (
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `username` (`username`)
-) ENGINE=InnoDB AUTO_INCREMENT=19 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=20 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1395,9 +1437,7 @@ CREATE TABLE `users` (
 LOCK TABLES `users` WRITE;
 /*!40000 ALTER TABLE `users` DISABLE KEYS */;
 INSERT INTO `users` VALUES
-(16,'admin','$2y$10$A9oZE8wmQIHduN5sf1tDwuANVDOLWzZnEK7axx5xB2bOugJ/.Zpaa','Administrator','super_admin','admin@demo.local','628123456789',NULL,1,1,NULL,'2026-10-07 13:03:59'),
-(17,'teknisi','$2y$10$A9oZE8wmQIHduN5sf1tDwuANVDOLWzZnEK7axx5xB2bOugJ/.Zpaa','Teknisi Demo','teknisi','teknisi@demo.local','628123456790',NULL,1,1,NULL,'2026-10-07 13:03:59'),
-(18,'kasir','$2y$10$A9oZE8wmQIHduN5sf1tDwuANVDOLWzZnEK7axx5xB2bOugJ/.Zpaa','Kasir Demo','kasir','kasir@demo.local','628123456791',NULL,1,1,NULL,'2026-10-07 13:03:59');
+(19,'admin','$2y$10$eJr1TLlv.tgOiBuq7qaWIO0GVgzVqyA5kxE4ioBugVdSc76o5gSeS','Super Admin','super_admin','','',NULL,1,1,NULL,'2026-10-16 12:24:24');
 /*!40000 ALTER TABLE `users` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -1441,6 +1481,7 @@ DROP TABLE IF EXISTS `wa_settings`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `wa_settings` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
+  `provider` varchar(50) DEFAULT 'fonnte',
   `api_url` varchar(255) DEFAULT NULL,
   `api_key` varchar(255) DEFAULT NULL,
   `sender_number` varchar(20) DEFAULT NULL,
@@ -1515,7 +1556,57 @@ LOCK TABLES `wa_ticket_notifications` WRITE;
 UNLOCK TABLES;
 
 --
--- Dumping routines for database 'nama_database_anda'
+-- Table structure for table `zakat_pengeluaran`
+--
+
+DROP TABLE IF EXISTS `zakat_pengeluaran`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `zakat_pengeluaran` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `keterangan` text NOT NULL,
+  `jumlah` decimal(15,2) NOT NULL,
+  `tanggal` date NOT NULL,
+  `created_at` timestamp NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `zakat_pengeluaran`
+--
+
+LOCK TABLES `zakat_pengeluaran` WRITE;
+/*!40000 ALTER TABLE `zakat_pengeluaran` DISABLE KEYS */;
+/*!40000 ALTER TABLE `zakat_pengeluaran` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `zakat_saldo_awal`
+--
+
+DROP TABLE IF EXISTS `zakat_saldo_awal`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `zakat_saldo_awal` (
+  `tahun` int(11) NOT NULL,
+  `saldo` decimal(15,2) NOT NULL DEFAULT 0.00,
+  `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`tahun`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `zakat_saldo_awal`
+--
+
+LOCK TABLES `zakat_saldo_awal` WRITE;
+/*!40000 ALTER TABLE `zakat_saldo_awal` DISABLE KEYS */;
+/*!40000 ALTER TABLE `zakat_saldo_awal` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Dumping routines for database 'demo_billing'
 --
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;
 
@@ -1527,4 +1618,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-10-11  0:05:30
+-- Dump completed on 2026-12-02  1:31:37
