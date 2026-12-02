@@ -49,15 +49,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $hari_aktif = (int)$tgl_aktif_date->format('d');
         
         if ($hari_aktif <= $hari_jatuh_tempo) {
-            $hari_terpakai = $hari_jatuh_tempo - $hari_aktif + 1;
+            $hari_terpakai = $hari_jatuh_tempo - $hari_aktif;
             $tgl_jatuh_tempo_inv = date('Y-m-d', strtotime("$tahun-$bulan-$hari_jatuh_tempo"));
         } else {
-            $hari_dalam_bulan = cal_days_in_month(CAL_GREGORIAN, $bulan, $tahun);
-            $hari_terpakai = ($hari_dalam_bulan - $hari_aktif + 1) + $hari_jatuh_tempo;
+            $hari_dalam_bulan = 30;
+            $hari_terpakai = ($hari_dalam_bulan - $hari_aktif) + $hari_jatuh_tempo;
             $tgl_jatuh_tempo_inv = date('Y-m-d', strtotime("+1 month", strtotime("$tahun-$bulan-$hari_jatuh_tempo")));
         }
         
-        $hari_dalam_bulan = cal_days_in_month(CAL_GREGORIAN, $bulan, $tahun);
+        $hari_dalam_bulan = 30;
         $harga_per_hari = $pelanggan['harga'] / $hari_dalam_bulan;
         $jumlah_tagihan = round($harga_per_hari * $hari_terpakai);
         

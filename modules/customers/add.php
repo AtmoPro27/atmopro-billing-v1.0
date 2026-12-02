@@ -117,10 +117,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             if ($prorata) {
                 $hari_dalam_bulan = 30;
                 if ($hari_aktif <= $hari_jatuh_tempo) {
-                    $hari_terpakai = $hari_jatuh_tempo - $hari_aktif + 1;
+                    $hari_terpakai = $hari_jatuh_tempo - $hari_aktif;
                     $tgl_jatuh_tempo_inv = date('Y-m-d 23:59:59', strtotime("$tahun-$bulan-$hari_jatuh_tempo"));
                 } else {
-                    $hari_terpakai = ($hari_dalam_bulan - $hari_aktif + 1) + $hari_jatuh_tempo;
+                    $hari_terpakai = ($hari_dalam_bulan - $hari_aktif) + $hari_jatuh_tempo;
                     $tgl_jatuh_tempo_inv = date('Y-m-d 23:59:59', strtotime("+1 month", strtotime("$tahun-$bulan-$hari_jatuh_tempo")));
                 }
                 $harga_per_hari = $harga_paket / $hari_dalam_bulan;
@@ -374,11 +374,11 @@ $(document).ready(function() {
             var tglJatuhTempoInv = '';
             
             if (hariMulai <= hariJatuhTempo) {
-                hariTerpakai = hariJatuhTempo - hariMulai + 1;
+                hariTerpakai = hariJatuhTempo - hariMulai;
                 tglJatuhTempoInv = tahun + '-' + String(bulan).padStart(2, '0') + '-' + String(hariJatuhTempo).padStart(2, '0');
             } else {
-                var hariBulanIni = new Date(tahun, bulan, 0).getDate();
-                hariTerpakai = (hariBulanIni - hariMulai + 1) + hariJatuhTempo;
+                var hariDalamBulan = 30;
+                hariTerpakai = (hariDalamBulan - hariMulai) + hariJatuhTempo;
                 var nextMonth = new Date(tahun, bulan, 1);
                 tglJatuhTempoInv = nextMonth.getFullYear() + '-' + String(nextMonth.getMonth() + 1).padStart(2, '0') + '-' + String(hariJatuhTempo).padStart(2, '0');
             }
