@@ -5,6 +5,12 @@ if (!isset($_SESSION['user_id'])) {
     exit();
 }
 
+require_once __DIR__ . '/../../includes/server_temperature.php';
+$server_temperature = getServerTemperatures();
+$package_status = getTemperatureStatus($server_temperature['package']);
+$core0_status = getTemperatureStatus($server_temperature['core0']);
+$core1_status = getTemperatureStatus($server_temperature['core1']);
+
 include '../../includes/header.php';
 
 // CPU
@@ -40,12 +46,30 @@ if (@is_readable('/proc/meminfo')) {
     }
 }
 
+// SWAP MONITOR
+$swap_total = 0;
+$swap_used = 0;
+$swap_percent = 0;
+if (@is_readable('/proc/meminfo')) {
+    $meminfo_swap = @file_get_contents('/proc/meminfo');
+    if ($meminfo_swap &&
+        preg_match('/SwapTotal:\\s+(\\d+)/', $meminfo_swap, $st) &&
+        preg_match('/SwapFree:\\s+(\\d+)/', $meminfo_swap, $sf)) {
+        $swap_total = round((int)$st[1] / 1024 / 1024, 2);
+        $swap_free = round((int)$sf[1] / 1024 / 1024, 2);
+        $swap_used = max(0, round($swap_total - $swap_free, 2));
+        if ($swap_total > 0) {
+            $swap_percent = round(($swap_used / $swap_total) * 100, 1);
+        }
+    }
+}
+
 // Disk
 $disk_total = 0;
 $disk_used = 0;
 $disk_percent = 0;
-$disk_total_bytes = @disk_total_space(__DIR__ . '/../../');
-$disk_free_bytes = @disk_free_space(__DIR__ . '/../../');
+$disk_total_bytes = @disk_total_space('/var/www/klasnet.autobill.my.id');
+$disk_free_bytes = @disk_free_space('/var/www/klasnet.autobill.my.id');
 if ($disk_total_bytes && $disk_free_bytes) {
     $disk_total = round($disk_total_bytes / 1024 / 1024 / 1024, 2);
     $disk_free = round($disk_free_bytes / 1024 / 1024 / 1024, 2);
@@ -102,7 +126,7 @@ function getColor($percent) {
     </div>
 
     <div class="row mb-3">
-        <div class="col-md-4 mb-3">
+        <div class="col-md-3 mb-3">
             <div class="card shadow h-100">
                 <div class="card-body text-center">
                     <i class="fas fa-microchip fa-3x text-<?= getColor($cpu_percent) ?>"></i>
@@ -122,7 +146,7 @@ function getColor($percent) {
             </div>
         </div>
 
-        <div class="col-md-4 mb-3">
+        <div class="col-md-3 mb-3">
             <div class="card shadow h-100">
                 <div class="card-body text-center">
                     <i class="fas fa-memory fa-3x text-<?= getColor($ram_percent) ?>"></i>
@@ -139,7 +163,24 @@ function getColor($percent) {
             </div>
         </div>
 
-        <div class="col-md-4 mb-3">
+        <div class="col-md-3 mb-3">
+            <div class="card shadow h-100">
+                <div class="card-body text-center">
+                    <i class="fas fa-exchange-alt fa-3x text-<?= getColor($swap_percent) ?>"></i>
+                    <h5 class="mt-3">Swap</h5>
+                    <h2 class="text-<?= getColor($swap_percent) ?>"><?= $swap_percent ?>%</h2>
+                    <div class="progress" style="height: 20px;">
+                        <div class="progress-bar bg-<?= getColor($swap_percent) ?>"
+                             style="width: <?= $swap_percent ?>%"></div>
+                    </div>
+                    <small class="text-muted d-block mt-2">
+                        <?= $swap_used ?> GB / <?= $swap_total ?> GB
+                    </small>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-3 mb-3">
             <div class="card shadow h-100">
                 <div class="card-body text-center">
                     <i class="fas fa-hdd fa-3x text-<?= getColor($disk_percent) ?>"></i>
@@ -158,7 +199,52 @@ function getColor($percent) {
     </div>
 
     <div class="row">
-        <div class="col-md-4 mb-3">
+        <div class="col-md-3 mb-3">
+            <div class="card shadow h-100">
+                <div class="card-body text-center">
+                    <i class="fas fa-thermometer-half fa-3x text-info"></i>
+                    <h5 class="mt-3">Suhu CPU</h5>
+                    <h2 class="text-info">
+                        <?= $server_temperature['package'] !== null
+                            ? number_format($server_temperature['package'], 1) . '°C'
+                            : 'N/A' ?>
+                    </h2>
+                    <small class="text-muted d-block">Package</small>
+                    <span class="badge bg-<?= $package_status['class'] ?>">
+                        <i class="fas <?= htmlspecialchars($package_status['icon']) ?> me-1"></i>
+                        <?= htmlspecialchars($package_status['label']) ?>
+                    </span>
+                    <hr>
+                    <div class="d-flex justify-content-around">
+                        <div>
+                            <strong>
+                                <?= $server_temperature['core0'] !== null
+                                    ? number_format($server_temperature['core0'], 1) . '°C'
+                                    : 'N/A' ?>
+                            </strong>
+                            <br><small class="text-muted">Core 0</small><br>
+                            <span class="badge bg-<?= $core0_status['class'] ?>">
+                                <i class="fas <?= htmlspecialchars($core0_status['icon']) ?> me-1"></i>
+                                <?= htmlspecialchars($core0_status['label']) ?>
+                            </span>
+                        </div>
+                        <div>
+                            <strong>
+                                <?= $server_temperature['core1'] !== null
+                                    ? number_format($server_temperature['core1'], 1) . '°C'
+                                    : 'N/A' ?>
+                            </strong>
+                            <br><small class="text-muted">Core 1</small><br>
+                            <span class="badge bg-<?= $core1_status['class'] ?>">
+                                <i class="fas <?= htmlspecialchars($core1_status['icon']) ?> me-1"></i>
+                                <?= htmlspecialchars($core1_status['label']) ?>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3 mb-3">
             <div class="card shadow">
                 <div class="card-body text-center">
                     <i class="fas fa-clock fa-3x text-info"></i>
@@ -169,18 +255,18 @@ function getColor($percent) {
             </div>
         </div>
 
-        <div class="col-md-4 mb-3">
+        <div class="col-md-3 mb-3">
             <div class="card shadow">
                 <div class="card-body text-center">
                     <i class="fas fa-database fa-3x text-primary"></i>
                     <h5 class="mt-3">Database</h5>
                     <h3><?= $db_size ?> MB</h3>
-                    <small class="text-muted"><?= DB_NAME ?></small>
+                    <small class="text-muted">klasnet_billing</small>
                 </div>
             </div>
         </div>
 
-        <div class="col-md-4 mb-3">
+        <div class="col-md-3 mb-3">
             <div class="card shadow">
                 <div class="card-body text-center">
                     <i class="fas fa-code fa-3x text-warning"></i>
