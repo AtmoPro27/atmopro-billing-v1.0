@@ -1,7 +1,26 @@
 <?php
-require_once __DIR__ . '/server_temperature.php';
-$server_temperature = getServerTemperatures();
-$temperature_status = getTemperatureStatus($server_temperature['package']);
+if (!function_exists('getKlasnetServerTemp')) {
+    function getKlasnetServerTemp(): array {
+        $files = array_merge(
+            glob('/sys/class/thermal/thermal_zone*/temp') ?: [],
+            glob('/sys/class/hwmon/hwmon*/temp*_input') ?: []
+        );
+        $temps = [];
+        foreach ($files as $f) {
+            if (@is_readable($f)) {
+                $raw = (float) trim((string) @file_get_contents($f));
+                if ($raw > 1000) $raw /= 1000;
+                if ($raw > 5 && $raw < 130) $temps[] = $raw;
+            }
+        }
+        $val = !empty($temps) ? round(max($temps), 1) : null;
+        if ($val === null) return ['val' => null, 'label' => 'N/A', 'bs' => 'secondary'];
+        if ($val < 40)     return ['val' => $val, 'label' => 'ADEM', 'bs' => 'success'];
+        if ($val <= 50)    return ['val' => $val, 'label' => 'ANGET', 'bs' => 'info'];
+        if ($val <= 60)    return ['val' => $val, 'label' => 'PANAS', 'bs' => 'warning'];
+        return ['val' => $val, 'label' => 'PANAS POL', 'bs' => 'danger'];
+    }
+}
 
 if (!function_exists('getServerStats')) {
     function getCpuUsage() {
@@ -62,31 +81,13 @@ function getServerStats() {
             }
         }
 
-        // SWAP MONITOR WIDGET
-        $swap_total = 0;
-        $swap_used = 0;
-        $swap_percent = 0;
-        if (@is_readable('/proc/meminfo')) {
-            $swap_meminfo = @file_get_contents('/proc/meminfo');
-            if ($swap_meminfo &&
-                preg_match('/SwapTotal:\\s+(\\d+)/', $swap_meminfo, $st) &&
-                preg_match('/SwapFree:\\s+(\\d+)/', $swap_meminfo, $sf)) {
-                $swap_total = round((int)$st[1] / 1024 / 1024, 2);
-                $swap_free = round((int)$sf[1] / 1024 / 1024, 2);
-                $swap_used = max(0, round($swap_total - $swap_free, 2));
-                if ($swap_total > 0) {
-                    $swap_percent = round(($swap_used / $swap_total) * 100, 1);
-                }
-            }
-        }
-
         // Disk
         $disk_total = 0;
         $disk_used = 0;
         $disk_percent = 0;
         
-        $disk_total_bytes = @disk_total_space('/var/www/klasnet.autobill.my.id');
-        $disk_free_bytes = @disk_free_space('/var/www/klasnet.autobill.my.id');
+        $disk_total_bytes = @disk_total_space('/');
+        $disk_free_bytes = @disk_free_space('/');
         
         if ($disk_total_bytes && $disk_free_bytes) {
             $disk_total = round($disk_total_bytes / 1024 / 1024 / 1024, 2);
@@ -124,9 +125,6 @@ function getServerStats() {
             'ram' => $ram_percent,
             'ram_used' => $ram_used,
             'ram_total' => $ram_total,
-            'swap' => $swap_percent,
-            'swap_used' => $swap_used,
-            'swap_total' => $swap_total,
             'disk' => $disk_percent,
             'disk_used' => $disk_used,
             'disk_total' => $disk_total,
@@ -134,6 +132,7 @@ function getServerStats() {
             'uptime_hours' => $uptime_hours,
             'uptime_mins' => $uptime_mins,
             'db_size' => $db_size,
+            'temp' => getKlasnetServerTemp(),
         ];
     }
 }
@@ -158,70 +157,53 @@ $server_stats = getServerStats();
     </div>
     <div class="card-body">
         <div class="row text-center">
-            <!-- Baris atas -->
-            <div class="col-md-3 col-6 mb-2">
-                <div class="border rounded p-2 h-100">
+            <div class="col-md col-4 mb-2">
+                <div class="border rounded p-2">
                     <i class="fas fa-microchip fa-2x text-<?= getServerColor($server_stats['cpu']) ?>"></i>
                     <h4 class="mb-0 mt-1"><?= $server_stats['cpu'] ?>%</h4>
                     <small class="text-muted">CPU</small>
                 </div>
             </div>
-<div class="col-md-3 col-6 mb-2">
-                <div class="border rounded p-2 h-100">
+            <div class="col-md col-4 mb-2">
+                <div class="border rounded p-2">
                     <i class="fas fa-memory fa-2x text-<?= getServerColor($server_stats['ram']) ?>"></i>
                     <h4 class="mb-0 mt-1"><?= $server_stats['ram'] ?>%</h4>
                     <small class="text-muted">RAM</small>
                 </div>
             </div>
-<div class="col-md-3 col-6 mb-2">
-                <div class="border rounded p-2 h-100">
-                    <i class="fas fa-chart-line fa-2x text-success"></i>
-                    <h4 class="mb-0 mt-1"><?= round($server_stats['ram_used'], 1) ?>GB</h4>
-                    <small class="text-muted">RAM Used</small>
-                </div>
-            </div>
-<div class="col-md-3 col-6 mb-2">
-                <div class="border rounded p-2 h-100">
-                    <i class="fas fa-exchange-alt fa-2x text-<?= getServerColor($server_stats['swap']) ?>"></i>
-                    <h4 class="mb-0 mt-1"><?= $server_stats['swap'] ?>%</h4>
-                    <small class="text-muted">Swap</small><br>
-                    <small class="text-muted"><?= $server_stats['swap_used'] ?> / <?= $server_stats['swap_total'] ?> GB</small>
-                </div>
-            </div>
-<div class="col-md-3 col-6 mb-2">
-                <div class="border rounded p-2 h-100">
+            <div class="col-md col-4 mb-2">
+                <div class="border rounded p-2">
                     <i class="fas fa-hdd fa-2x text-<?= getServerColor($server_stats['disk']) ?>"></i>
                     <h4 class="mb-0 mt-1"><?= $server_stats['disk'] ?>%</h4>
                     <small class="text-muted">Disk</small>
                 </div>
             </div>
-<div class="col-md-3 col-6 mb-2">
-                <div class="border rounded p-2 h-100">
-                    <i class="fas fa-database fa-2x text-primary"></i>
-                    <h4 class="mb-0 mt-1"><?= $server_stats['db_size'] ?>MB</h4>
-                    <small class="text-muted">Database</small>
-                </div>
-            </div>
-<div class="col-md-3 col-6 mb-2">
-                <div class="border rounded p-2 h-100">
+            <div class="col-md col-4 mb-2">
+                <div class="border rounded p-2">
                     <i class="fas fa-clock fa-2x text-info"></i>
                     <h4 class="mb-0 mt-1"><?= $server_stats['uptime_days'] ?>h <?= $server_stats['uptime_hours'] ?>j</h4>
                     <small class="text-muted">Uptime</small>
                 </div>
             </div>
-<div class="col-md-3 col-6 mb-2">
-                <div class="border rounded shadow-sm p-2 h-100">
-                    <i class="fas fa-thermometer-half fa-2x text-<?= $temperature_status['class'] ?>"></i>
-                    <h4 class="mb-1 mt-1 text-<?= $temperature_status['class'] ?>">
-                        <?= $server_temperature['package'] !== null
-                            ? number_format($server_temperature['package'], 1) . '°C'
-                            : 'N/A' ?>
-                    </h4>
-                    <span class="badge bg-<?= $temperature_status['class'] ?>">
-                        <i class="fas <?= htmlspecialchars($temperature_status['icon']) ?> me-1"></i>
-                        <?= htmlspecialchars($temperature_status['label']) ?>
-                    </span>
-                    <small class="text-muted d-block mt-1">Suhu CPU</small>
+            <div class="col-md col-4 mb-2">
+                <div class="border rounded p-2">
+                    <i class="fas fa-database fa-2x text-primary"></i>
+                    <h4 class="mb-0 mt-1"><?= $server_stats['db_size'] ?>MB</h4>
+                    <small class="text-muted">Database</small>
+                </div>
+            </div>
+            <div class="col-md col-4 mb-2">
+                <div class="border rounded p-2">
+                    <i class="fas fa-chart-line fa-2x text-success"></i>
+                    <h4 class="mb-0 mt-1"><?= round($server_stats['ram_used'], 1) ?>GB</h4>
+                    <small class="text-muted">RAM Used</small>
+                </div>
+            </div>
+            <div class="col-md col-4 mb-2">
+                <div class="border rounded p-2">
+                    <i class="fas fa-thermometer-half fa-2x text-<?= $server_stats['temp']['bs'] ?>"></i>
+                    <h4 class="mb-0 mt-1"><?= $server_stats['temp']['val'] !== null ? $server_stats['temp']['val'] . '°C' : 'N/A' ?></h4>
+                    <small class="text-<?= $server_stats['temp']['bs'] ?> fw-bold"><?= $server_stats['temp']['label'] ?></small>
                 </div>
             </div>
         </div>

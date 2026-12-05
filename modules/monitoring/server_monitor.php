@@ -5,12 +5,6 @@ if (!isset($_SESSION['user_id'])) {
     exit();
 }
 
-require_once __DIR__ . '/../../includes/server_temperature.php';
-$server_temperature = getServerTemperatures();
-$package_status = getTemperatureStatus($server_temperature['package']);
-$core0_status = getTemperatureStatus($server_temperature['core0']);
-$core1_status = getTemperatureStatus($server_temperature['core1']);
-
 include '../../includes/header.php';
 
 // CPU
@@ -46,30 +40,12 @@ if (@is_readable('/proc/meminfo')) {
     }
 }
 
-// SWAP MONITOR
-$swap_total = 0;
-$swap_used = 0;
-$swap_percent = 0;
-if (@is_readable('/proc/meminfo')) {
-    $meminfo_swap = @file_get_contents('/proc/meminfo');
-    if ($meminfo_swap &&
-        preg_match('/SwapTotal:\\s+(\\d+)/', $meminfo_swap, $st) &&
-        preg_match('/SwapFree:\\s+(\\d+)/', $meminfo_swap, $sf)) {
-        $swap_total = round((int)$st[1] / 1024 / 1024, 2);
-        $swap_free = round((int)$sf[1] / 1024 / 1024, 2);
-        $swap_used = max(0, round($swap_total - $swap_free, 2));
-        if ($swap_total > 0) {
-            $swap_percent = round(($swap_used / $swap_total) * 100, 1);
-        }
-    }
-}
-
 // Disk
 $disk_total = 0;
 $disk_used = 0;
 $disk_percent = 0;
-$disk_total_bytes = @disk_total_space('/var/www/klasnet.autobill.my.id');
-$disk_free_bytes = @disk_free_space('/var/www/klasnet.autobill.my.id');
+$disk_total_bytes = @disk_total_space('/');
+$disk_free_bytes = @disk_free_space('/');
 if ($disk_total_bytes && $disk_free_bytes) {
     $disk_total = round($disk_total_bytes / 1024 / 1024 / 1024, 2);
     $disk_free = round($disk_free_bytes / 1024 / 1024 / 1024, 2);
@@ -110,6 +86,30 @@ try {
 $php_version = PHP_VERSION;
 $php_memory = round(memory_get_usage() / 1024 / 1024, 2);
 
+if (!function_exists('getKlasnetServerTemp')) {
+    function getKlasnetServerTemp(): array {
+        $files = array_merge(
+            glob('/sys/class/thermal/thermal_zone*/temp') ?: [],
+            glob('/sys/class/hwmon/hwmon*/temp*_input') ?: []
+        );
+        $temps = [];
+        foreach ($files as $f) {
+            if (@is_readable($f)) {
+                $raw = (float) trim((string) @file_get_contents($f));
+                if ($raw > 1000) $raw /= 1000;
+                if ($raw > 5 && $raw < 130) $temps[] = $raw;
+            }
+        }
+        $val = !empty($temps) ? round(max($temps), 1) : null;
+        if ($val === null) return ['val' => null, 'label' => 'N/A', 'bs' => 'secondary'];
+        if ($val < 40)     return ['val' => $val, 'label' => 'ADEM', 'bs' => 'success'];
+        if ($val <= 50)    return ['val' => $val, 'label' => 'ANGET', 'bs' => 'info'];
+        if ($val <= 60)    return ['val' => $val, 'label' => 'PANAS', 'bs' => 'warning'];
+        return ['val' => $val, 'label' => 'PANAS POL', 'bs' => 'danger'];
+    }
+}
+$srvTemp = getKlasnetServerTemp();
+
 function getColor($percent) {
     if ($percent < 60) return 'success';
     if ($percent < 80) return 'warning';
@@ -126,7 +126,7 @@ function getColor($percent) {
     </div>
 
     <div class="row mb-3">
-        <div class="col-md-3 mb-3">
+        <div class="col-md-4 mb-3">
             <div class="card shadow h-100">
                 <div class="card-body text-center">
                     <i class="fas fa-microchip fa-3x text-<?= getColor($cpu_percent) ?>"></i>
@@ -146,7 +146,7 @@ function getColor($percent) {
             </div>
         </div>
 
-        <div class="col-md-3 mb-3">
+        <div class="col-md-4 mb-3">
             <div class="card shadow h-100">
                 <div class="card-body text-center">
                     <i class="fas fa-memory fa-3x text-<?= getColor($ram_percent) ?>"></i>
@@ -163,24 +163,7 @@ function getColor($percent) {
             </div>
         </div>
 
-        <div class="col-md-3 mb-3">
-            <div class="card shadow h-100">
-                <div class="card-body text-center">
-                    <i class="fas fa-exchange-alt fa-3x text-<?= getColor($swap_percent) ?>"></i>
-                    <h5 class="mt-3">Swap</h5>
-                    <h2 class="text-<?= getColor($swap_percent) ?>"><?= $swap_percent ?>%</h2>
-                    <div class="progress" style="height: 20px;">
-                        <div class="progress-bar bg-<?= getColor($swap_percent) ?>"
-                             style="width: <?= $swap_percent ?>%"></div>
-                    </div>
-                    <small class="text-muted d-block mt-2">
-                        <?= $swap_used ?> GB / <?= $swap_total ?> GB
-                    </small>
-                </div>
-            </div>
-        </div>
-
-        <div class="col-md-3 mb-3">
+        <div class="col-md-4 mb-3">
             <div class="card shadow h-100">
                 <div class="card-body text-center">
                     <i class="fas fa-hdd fa-3x text-<?= getColor($disk_percent) ?>"></i>
@@ -199,51 +182,6 @@ function getColor($percent) {
     </div>
 
     <div class="row">
-        <div class="col-md-3 mb-3">
-            <div class="card shadow h-100">
-                <div class="card-body text-center">
-                    <i class="fas fa-thermometer-half fa-3x text-info"></i>
-                    <h5 class="mt-3">Suhu CPU</h5>
-                    <h2 class="text-info">
-                        <?= $server_temperature['package'] !== null
-                            ? number_format($server_temperature['package'], 1) . '°C'
-                            : 'N/A' ?>
-                    </h2>
-                    <small class="text-muted d-block">Package</small>
-                    <span class="badge bg-<?= $package_status['class'] ?>">
-                        <i class="fas <?= htmlspecialchars($package_status['icon']) ?> me-1"></i>
-                        <?= htmlspecialchars($package_status['label']) ?>
-                    </span>
-                    <hr>
-                    <div class="d-flex justify-content-around">
-                        <div>
-                            <strong>
-                                <?= $server_temperature['core0'] !== null
-                                    ? number_format($server_temperature['core0'], 1) . '°C'
-                                    : 'N/A' ?>
-                            </strong>
-                            <br><small class="text-muted">Core 0</small><br>
-                            <span class="badge bg-<?= $core0_status['class'] ?>">
-                                <i class="fas <?= htmlspecialchars($core0_status['icon']) ?> me-1"></i>
-                                <?= htmlspecialchars($core0_status['label']) ?>
-                            </span>
-                        </div>
-                        <div>
-                            <strong>
-                                <?= $server_temperature['core1'] !== null
-                                    ? number_format($server_temperature['core1'], 1) . '°C'
-                                    : 'N/A' ?>
-                            </strong>
-                            <br><small class="text-muted">Core 1</small><br>
-                            <span class="badge bg-<?= $core1_status['class'] ?>">
-                                <i class="fas <?= htmlspecialchars($core1_status['icon']) ?> me-1"></i>
-                                <?= htmlspecialchars($core1_status['label']) ?>
-                            </span>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
         <div class="col-md-3 mb-3">
             <div class="card shadow">
                 <div class="card-body text-center">
@@ -273,6 +211,16 @@ function getColor($percent) {
                     <h5 class="mt-3">PHP</h5>
                     <h3>v<?= $php_version ?></h3>
                     <small class="text-muted">Memory: <?= $php_memory ?> MB</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3 mb-3">
+            <div class="card shadow h-100">
+                <div class="card-body text-center">
+                    <i class="fas fa-thermometer-half fa-3x text-<?= $srvTemp['bs'] ?>"></i>
+                    <h5 class="mt-3">Suhu Server</h5>
+                    <h3 class="text-<?= $srvTemp['bs'] ?>"><?= $srvTemp['val'] !== null ? $srvTemp['val'] . '°C' : 'N/A' ?></h3>
+                    <span class="badge bg-<?= $srvTemp['bs'] ?>"><?= $srvTemp['label'] ?></span>
                 </div>
             </div>
         </div>
