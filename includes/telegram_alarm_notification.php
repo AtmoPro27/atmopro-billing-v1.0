@@ -337,7 +337,7 @@ function ekstrakWilayah($alamat) {
     $mapping = [
         'NGREEJNG'    => 'NGREJENG',
         'NGREEJENG'   => 'NGREJENG',
-        'MACANMTAI'   => 'MACANMATI',
+        'AREA1'   => 'AREA1',
         'ORO'         => 'ORO-ORO',
         'OROORO'      => 'ORO-ORO',
         'KANDANGSAPI' => 'KANDANG',
