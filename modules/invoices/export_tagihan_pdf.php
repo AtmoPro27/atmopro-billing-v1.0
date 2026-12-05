@@ -34,7 +34,7 @@ $settings = [];
 foreach ($stmt->fetchAll() as $row) {
     $settings[$row['key_setting']] = $row['value'];
 }
-$company_name    = $settings['company_name'] ?? 'Klasnet';
+$company_name    = $settings['company_name'] ?? 'Billing System';
 $company_tagline = $settings['company_tagline'] ?? '';
 $company_address = $settings['company_address'] ?? '';
 $company_phone   = $settings['company_phone'] ?? '';

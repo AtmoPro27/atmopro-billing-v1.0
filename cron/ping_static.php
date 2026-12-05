@@ -3,7 +3,7 @@
  * Ping pelanggan statik (Nardi tanpa invoice/isolir)
  * Update is_online di tabel pelanggan
  *
- * Jalankan sebagai root (bukan web_klasnet) — butuh exec ping
+ * Jalankan sebagai root (bukan web_Billing System) — butuh exec ping
  * Cron: tiap 5 menit
  */
 require_once __DIR__ . '/../config/database.php';

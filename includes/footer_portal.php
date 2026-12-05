@@ -61,7 +61,7 @@ window.addEventListener('appinstalled', (evt) => {
 
 <!-- Tombol Install (Opsional) -->
 <div id="installBanner" style="display:none; position:fixed; bottom:0; left:0; right:0; background:#0d5c1e; color:white; padding:15px; text-align:center; z-index:9999;">
-    <span style="font-weight:bold;">📱 Install Aplikasi <?= htmlspecialchars($company_name ?? "KLASNET") ?></span>
+    <span style="font-weight:bold;">📱 Install Aplikasi <?= htmlspecialchars($company_name ?? "Billing System") ?></span>
     <span style="margin:0 15px;">Akses lebih cepat & offline</span>
     <button onclick="installApp()" style="background:white; color:#0d5c1e; border:none; padding:8px 20px; border-radius:5px; font-weight:bold; cursor:pointer;">Install</button>
     <button onclick="document.getElementById('installBanner').style.display='none'" style="background:transparent; color:white; border:1px solid white; padding:8px 15px; border-radius:5px; cursor:pointer; margin-left:10px;">Tutup</button>

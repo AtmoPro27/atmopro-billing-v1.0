@@ -268,7 +268,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 
                 <div class="mb-3">
                     <label class="form-label">Catatan Pembayaran</label>
-                    <textarea name="pesan" class="form-control" rows="3" placeholder="Contoh: Sudah transfer via BCA ke rekening 1234567890 a.n. <?= htmlspecialchars($company_name ?? "KLASNET") ?>" required></textarea>
+                    <textarea name="pesan" class="form-control" rows="3" placeholder="Contoh: Sudah transfer via BCA ke rekening 1234567890 a.n. <?= htmlspecialchars($company_name ?? "Billing System") ?>" required></textarea>
                     <small class="text-muted">Mohon sertakan bukti transfer jika ada</small>
                 </div>
 

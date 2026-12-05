@@ -104,7 +104,7 @@ try {
         $company[$row['key_setting']] = $row['value'];
     }
 
-    $company_name    = $company['company_name'] ?? 'Klasnet';
+    $company_name    = $company['company_name'] ?? 'Billing System';
     $company_tagline = $company['company_tagline'] ?? '';
     $company_address = $company['company_address'] ?? '';
     $company_phone   = $company['company_phone'] ?? '';

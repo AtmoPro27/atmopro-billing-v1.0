@@ -66,7 +66,7 @@ try {
             $no_wa_teknisi = !empty($wa_teknisi_list) ? implode(' / ', $wa_teknisi_list) : '-';
 
             $data = [
-                "company_name" => $company_name ?: "KLASNET",
+                "company_name" => $company_name ?: "Billing System",
                 "customer_name" => $invoice["nama_lengkap"],
                 "customer_id" => $invoice["id_pelanggan"],
                 "invoice_no" => $invoice["no_invoice"],
@@ -89,7 +89,7 @@ try {
     }
 
     if (empty($message)) {
-        $message = "KONFIRMASI PEMBAYARAN\n\nInvoice telah lunas.\n\nTerima kasih.\n\n*" . strtoupper($company_name ?: "KLASNET") . "*";
+        $message = "KONFIRMASI PEMBAYARAN\n\nInvoice telah lunas.\n\nTerima kasih.\n\n*" . strtoupper($company_name ?: "Billing System") . "*";
     }
 
     $result = sendWANotification($pdo, $phone, $message, 'invoice');

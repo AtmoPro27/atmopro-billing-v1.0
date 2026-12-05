@@ -314,7 +314,7 @@ try {
             $teknisi_list = $stmt_teknisi->fetchAll(PDO::FETCH_COLUMN);
 
             $wa_data = [
-                'company_name' => $company_name ?: 'KLASNET',
+                'company_name' => $company_name ?: 'Billing System',
                 'customer_name' => $wa_invoice['nama_lengkap'],
                 'customer_id' => $wa_invoice['id_pelanggan'],
                 'invoice_no' => $wa_invoice['no_invoice'],

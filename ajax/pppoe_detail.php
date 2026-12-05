@@ -5,7 +5,7 @@ if (!isset($_SESSION['user_id'])) {
     exit;
 }
 
-// Update cache di background — exec disabled di pool klasnet
+// Update cache di background — exec disabled di pool Billing System
 // exec('/usr/bin/php ' . __DIR__ . '/update_pppoe_cache_direct.php > /dev/null 2>&1 &');
 
 echo '<style>

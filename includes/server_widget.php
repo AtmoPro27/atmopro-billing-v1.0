@@ -1,6 +1,6 @@
 <?php
-if (!function_exists('getKlasnetServerTemp')) {
-    function getKlasnetServerTemp(): array {
+if (!function_exists('getBilling SystemServerTemp')) {
+    function getBilling SystemServerTemp(): array {
         $files = array_merge(
             glob('/sys/class/thermal/thermal_zone*/temp') ?: [],
             glob('/sys/class/hwmon/hwmon*/temp*_input') ?: []
@@ -132,7 +132,7 @@ function getServerStats() {
             'uptime_hours' => $uptime_hours,
             'uptime_mins' => $uptime_mins,
             'db_size' => $db_size,
-            'temp' => getKlasnetServerTemp(),
+            'temp' => getBilling SystemServerTemp(),
         ];
     }
 }

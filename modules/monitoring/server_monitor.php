@@ -86,8 +86,8 @@ try {
 $php_version = PHP_VERSION;
 $php_memory = round(memory_get_usage() / 1024 / 1024, 2);
 
-if (!function_exists('getKlasnetServerTemp')) {
-    function getKlasnetServerTemp(): array {
+if (!function_exists('getBilling SystemServerTemp')) {
+    function getBilling SystemServerTemp(): array {
         $files = array_merge(
             glob('/sys/class/thermal/thermal_zone*/temp') ?: [],
             glob('/sys/class/hwmon/hwmon*/temp*_input') ?: []
@@ -108,7 +108,7 @@ if (!function_exists('getKlasnetServerTemp')) {
         return ['val' => $val, 'label' => 'PANAS POL', 'bs' => 'danger'];
     }
 }
-$srvTemp = getKlasnetServerTemp();
+$srvTemp = getBilling SystemServerTemp();
 
 function getColor($percent) {
     if ($percent < 60) return 'success';
@@ -199,7 +199,7 @@ function getColor($percent) {
                     <i class="fas fa-database fa-3x text-primary"></i>
                     <h5 class="mt-3">Database</h5>
                     <h3><?= $db_size ?> MB</h3>
-                    <small class="text-muted">klasnet_billing</small>
+                    <small class="text-muted">Billing System_billing</small>
                 </div>
             </div>
         </div>

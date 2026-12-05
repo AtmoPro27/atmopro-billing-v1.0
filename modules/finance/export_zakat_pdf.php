@@ -46,7 +46,7 @@ foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
     $settings[$row['key_setting']] = $row['value'];
 }
 
-$company = htmlspecialchars($settings['company_name'] ?? 'Klasnet');
+$company = htmlspecialchars($settings['company_name'] ?? 'Billing System');
 $tagline = htmlspecialchars($settings['company_tagline'] ?? '');
 $address = htmlspecialchars($settings['company_address'] ?? '');
 $phone = htmlspecialchars($settings['company_phone'] ?? '');

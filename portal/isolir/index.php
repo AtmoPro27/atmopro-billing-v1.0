@@ -24,7 +24,7 @@ try {
     // Halaman tetap dapat ditampilkan dengan identitas default.
 }
 
-$company_name = $settings['company_name'] ?? 'Klasnet';
+$company_name = $settings['company_name'] ?? 'Billing System';
 $company_tagline = $settings['company_tagline'] ?? 'Layanan Internet';
 $company_logo = $settings['company_logo'] ?? '';
 $company_favicon = $settings['company_favicon'] ?? '';

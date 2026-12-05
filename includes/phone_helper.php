@@ -83,7 +83,7 @@ function notifyPaymentSuccess($pelanggan_id, $amount, $invoice_no) {
     $message .= "Pembayaran Anda telah kami terima.\n";
     $message .= "📄 Invoice: {$invoice_no}\n";
     $message .= "💰 Jumlah: Rp " . number_format($amount, 0, ',', '.') . "\n\n";
-    $message .= "Terima kasih telah menggunakan layanan " . strtoupper($company_name ?? "KLASNET") . ".\n\n";
+    $message .= "Terima kasih telah menggunakan layanan " . strtoupper($company_name ?? "Billing System") . ".\n\n";
     $message .= "_Pesan ini dikirim otomatis oleh sistem._";
     
     return sendWhatsAppNotification($pelanggan['no_telepon'], $message);

@@ -133,7 +133,7 @@ $settings = [];
 foreach ($stmt->fetchAll() as $row) {
     $settings[$row['key_setting']] = $row['value'];
 }
-$company_name = $settings['company_name'] ?? 'Klasnet';
+$company_name = $settings['company_name'] ?? 'Billing System';
 $company_tagline = $settings['company_tagline'] ?? 'High Speed Internet Connection';
 $company_address = $settings['company_address'] ?? '';
 $company_phone = $settings['company_phone'] ?? '';
@@ -338,4 +338,4 @@ $dompdf = new Dompdf($options);
 $dompdf->loadHtml($html);
 $dompdf->setPaper('A4', 'portrait');
 $dompdf->render();
-$dompdf->stream('LAPORAN KEUANGAN ' . strtoupper($company_name ?? 'KLASNET') . ' ' . $nama_bulan_ini . ' ' . $tahun . '.pdf', ['Attachment' => false]);
+$dompdf->stream('LAPORAN KEUANGAN ' . strtoupper($company_name ?? 'Billing System') . ' ' . $nama_bulan_ini . ' ' . $tahun . '.pdf', ['Attachment' => false]);

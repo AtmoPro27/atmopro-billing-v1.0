@@ -28,7 +28,7 @@ foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
     $company[$row['key_setting']] = $row['value'];
 }
 
-$company_name = $company['company_name'] ?? 'Klasnet';
+$company_name = $company['company_name'] ?? 'Billing System';
 $tagline = $company['company_tagline'] ?? '';
 $address = $company['company_address'] ?? '';
 $phone = $company['company_phone'] ?? '';

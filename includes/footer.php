@@ -1,5 +1,5 @@
     <div class="footer">
-        <i class="fas fa-plug"></i> <?= htmlspecialchars($company_name ?? "KLASNET") ?> Billing System by AtmoPro &copy; <?= date('Y') ?> - All Rights Reserved
+        <i class="fas fa-plug"></i> <?= htmlspecialchars($company_name ?? "Billing System") ?> Billing System by AtmoPro &copy; <?= date('Y') ?> - All Rights Reserved
     </div>
 </div>
 
