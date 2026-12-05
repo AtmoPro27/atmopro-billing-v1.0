@@ -55,6 +55,13 @@ foreach ($customers as $customer) {
         continue;
     }
 
+    // Skip jika jatuh tempo pelanggan sudah di bulan depan
+    if (!empty($customer["jatuh_tempo"]) && $customer["jatuh_tempo"] != "0000-00-00 00:00:00" && date("Y-m", strtotime($customer["jatuh_tempo"])) > date("Y-m")) {
+        $skipped++;
+        $log .= "  - Skip: {$customer['nama_lengkap']} (jatuh tempo bulan depan: " . date("d-m-Y", strtotime($customer['jatuh_tempo'])) . ")\n";
+        continue;
+    }
+
     // Cek apakah sudah ada invoice bulan ini
     $cek = $pdo->prepare("SELECT COUNT(*) FROM invoice WHERE pelanggan_id = ? AND MONTH(tgl_terbit) = MONTH(CURDATE()) AND YEAR(tgl_terbit) = YEAR(CURDATE())");
     $cek->execute([$customer['id']]);
@@ -66,43 +73,7 @@ foreach ($customers as $customer) {
         continue;
     }
 
-    // Skip pelanggan baru — tgl_aktif bulan depan atau lebih baru
-    if (!empty($customer['tgl_aktif'])) {
-        $tgl_aktif_bulan = date('Y-m', strtotime($customer['tgl_aktif']));
-        $bulan_ini = date('Y-m');
-        if ($tgl_aktif_bulan > $bulan_ini) {
-            $skipped++;
-            $log .= "  - Skip: {$customer['nama_lengkap']} [{$customer['status']}] (pelanggan baru, tgl_aktif {$customer['tgl_aktif']})\n";
-            continue;
-        }
-    }
-
-    // Skip kalau jatuh_tempo bulan depan atau lebih baru
-    if (!empty($customer['jatuh_tempo']) && $customer['jatuh_tempo'] != '0000-00-00 00:00:00') {
-        $jt_bulan = date('Y-m', strtotime($customer['jatuh_tempo']));
-        $bulan_ini = date('Y-m');
-        if ($jt_bulan > $bulan_ini) {
-            $skipped++;
-            $log .= "  - Skip: {$customer['nama_lengkap']} [{$customer['status']}] (jatuh_tempo {$customer['jatuh_tempo']} bulan depan)\n";
-            continue;
-        }
-    }
-
-    // Generate no_invoice unik — loop sampai tidak duplikat
-    $max_attempts = 10;
-    $attempt = 0;
-    do {
-        $no_invoice = 'INV/' . date('Ym') . '/' . str_pad(rand(1, 9999), 4, '0', STR_PAD_LEFT);
-        $cek_inv = $pdo->prepare("SELECT COUNT(*) FROM invoice WHERE no_invoice = ?");
-        $cek_inv->execute([$no_invoice]);
-        $attempt++;
-    } while ($cek_inv->fetchColumn() > 0 && $attempt < $max_attempts);
-
-    if ($attempt >= $max_attempts) {
-        $failed++;
-        $log .= "  ✗ Failed: {$customer['nama_lengkap']} - tidak bisa generate no_invoice unik\n";
-        continue;
-    }
+    $no_invoice = 'INV/' . date('Ym') . '/' . str_pad(rand(1, 9999), 4, '0', STR_PAD_LEFT);
     $tgl_terbit = date('Y-m-d H:i:s');
 
     // Jatuh tempo = mengikuti jatuh_tempo pelanggan
@@ -130,8 +101,12 @@ $log .= "Catatan: Pelanggan VIP & FASUM tidak dibuatkan auto invoice (hanya moni
 $log .= "Catatan: Pelanggan INACTIVE (isolir) tidak dibuatkan auto invoice\n";
 $log .= "----------------------------------------\n";
 
-$log_file = '/var/log/billing_auto_invoice.log';
-file_put_contents($log_file, $log, FILE_APPEND);
+$log_dir = __DIR__ . '/../logs';
+if (!is_dir($log_dir)) @mkdir($log_dir, 0755, true);
+@file_put_contents($log_dir . '/billing_auto_invoice.log', $log, FILE_APPEND);
+if (php_sapi_name() === 'cli' && @is_writable('/var/log')) {
+    @file_put_contents('/var/log/billing_auto_invoice.log', $log, FILE_APPEND);
+}
 
 if (php_sapi_name() === 'cli') {
     echo $log;
