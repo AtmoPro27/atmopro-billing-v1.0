@@ -52,7 +52,12 @@ $pdo = Database::getInstance()->getConnection();
     }
     
     // Hapus data dari database
-    $stmt = $pdo->prepare("DELETE FROM invoice WHERE pelanggan_id = ?");
+    // Pertahankan invoice yang sudah LUNAS (paid) agar data keuangan/income tetap utuh
+    $stmt = $pdo->prepare("UPDATE invoice SET pelanggan_id = NULL WHERE pelanggan_id = ? AND status = 'paid'");
+    $stmt->execute([$pelanggan['id']]);
+
+    // Hapus hanya invoice yang belum dibayar (pending/cancelled)
+    $stmt = $pdo->prepare("DELETE FROM invoice WHERE pelanggan_id = ? AND status != 'paid'");
     $stmt->execute([$pelanggan['id']]);
     
     $stmt = $pdo->prepare("DELETE FROM tickets WHERE pelanggan_id = ?");
