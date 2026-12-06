@@ -85,11 +85,13 @@ include '../includes/header_portal.php';
                     <div class="alert alert-warning">Pembayaran Duitku sementara belum diaktifkan.</div>
                 <?php endif; ?>
 
-                <button type="submit" class="btn btn-success"
-                    <?= (!$methodResult['ok'] || !$gatewayActive || empty($paymentMethods)) ? 'disabled' : '' ?>>
-                    <i class="fas fa-arrow-right"></i> Lanjut Bayar
-                </button>
-                <a href="tagihan.php" class="btn btn-secondary">Batal</a>
+                <div class="d-flex justify-content-between align-items-center mt-4">
+                    <a href="tagihan.php" class="btn btn-secondary px-4"><i class="fas fa-times"></i> Batal</a>
+                    <button type="submit" class="btn btn-success px-4"
+                        <?= (!$methodResult['ok'] || !$gatewayActive || empty($paymentMethods)) ? 'disabled' : '' ?>>
+                        <i class="fas fa-arrow-right"></i> Lanjut Bayar
+                    </button>
+                </div>
             </form>
         </div>
     </div>
