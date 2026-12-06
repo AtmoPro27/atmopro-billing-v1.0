@@ -452,6 +452,7 @@ setInterval(updateJam, 1000);
 .portal-menu-sub{font-size:.72rem;color:#6b7280;margin-top:.2rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .portal-panel-section{display:none}.portal-panel-section.show{display:block}
 </style>
+<div style="text-align:center;font-size:.85rem;font-weight:600;color:#374151;margin-bottom:.65rem;"><i class="fas fa-hand-pointer text-primary"></i> Silakan klik menu di bawah ini yang Anda butuhkan</div>
 <div class="portal-menu-grid">
   <div class="portal-menu-card" id="menu-card-profil" onclick="togglePortalPanel('profil')"><div class="portal-menu-icon" style="background:linear-gradient(135deg,#2563eb,#1d4ed8)"><i class="fas fa-user-circle"></i></div><div class="portal-menu-title">1. Data Diri</div><div class="portal-menu-sub"><?= htmlspecialchars($pelanggan['nama_paket'] ?? 'Profil & Paket') ?></div></div>
   <div class="portal-menu-card" id="menu-card-tagihan" onclick="togglePortalPanel('tagihan')"><div class="portal-menu-icon" style="background:linear-gradient(135deg,#10b981,#047857)"><i class="fas fa-file-invoice-dollar"></i></div><div class="portal-menu-title">2. Tagihan</div><div class="portal-menu-sub"><?= $tagihan_pending > 0 ? '<span class="text-danger fw-bold">Pending Rp '.number_format($tagihan_pending,0,',','.').'</span>' : '<span class="text-success fw-bold">Lunas</span>' ?></div></div>
