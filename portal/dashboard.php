@@ -441,11 +441,29 @@ setInterval(updateJam, 1000);
 
 <div class="container mt-4">
 
-    <!-- BARIS 3: DATA DIRI | TAGIHAN -->
-    <div class="row">
-        <div class="col-md-6 mb-3">
+<style>
+.portal-menu-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem;margin-bottom:1rem}
+@media(max-width:767.98px){.portal-menu-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}}
+.portal-menu-card{background:#fff;border:2px solid #e5e7eb;border-radius:.85rem;padding:.9rem .75rem;text-align:center;cursor:pointer;transition:.18s;box-shadow:0 2px 6px rgba(0,0,0,.05);user-select:none}
+.portal-menu-card:hover{transform:translateY(-2px);box-shadow:0 6px 14px rgba(0,0,0,.09)}
+.portal-menu-card.active{border-color:#2563eb;background:#eff6ff;box-shadow:0 4px 12px rgba(37,99,235,.16)}
+.portal-menu-icon{width:44px;height:44px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;font-size:1.2rem;color:#fff;margin-bottom:.45rem}
+.portal-menu-title{font-size:.85rem;font-weight:700;color:#111827;line-height:1.25}
+.portal-menu-sub{font-size:.72rem;color:#6b7280;margin-top:.2rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.portal-panel-section{display:none}.portal-panel-section.show{display:block}
+</style>
+<div class="portal-menu-grid">
+  <div class="portal-menu-card" id="menu-card-profil" onclick="togglePortalPanel('profil')"><div class="portal-menu-icon" style="background:linear-gradient(135deg,#2563eb,#1d4ed8)"><i class="fas fa-user-circle"></i></div><div class="portal-menu-title">1. Data Diri</div><div class="portal-menu-sub"><?= htmlspecialchars($pelanggan['nama_paket'] ?? 'Profil & Paket') ?></div></div>
+  <div class="portal-menu-card" id="menu-card-tagihan" onclick="togglePortalPanel('tagihan')"><div class="portal-menu-icon" style="background:linear-gradient(135deg,#10b981,#047857)"><i class="fas fa-file-invoice-dollar"></i></div><div class="portal-menu-title">2. Tagihan</div><div class="portal-menu-sub"><?= $tagihan_pending > 0 ? '<span class="text-danger fw-bold">Pending Rp '.number_format($tagihan_pending,0,',','.').'</span>' : '<span class="text-success fw-bold">Lunas</span>' ?></div></div>
+  <div class="portal-menu-card" id="menu-card-trafik" onclick="togglePortalPanel('trafik')"><div class="portal-menu-icon" style="background:linear-gradient(135deg,#06b6d4,#0e7490)"><i class="fas fa-chart-line"></i></div><div class="portal-menu-title">3. Informasi Trafik</div><div class="portal-menu-sub"><?= htmlspecialchars($device_status) ?> &bull; <?= $traffic_display ?></div></div>
+  <div class="portal-menu-card" id="menu-card-wifi" onclick="togglePortalPanel('wifi')"><div class="portal-menu-icon" style="background:linear-gradient(135deg,#f59e0b,#b45309)"><i class="fas fa-wifi"></i></div><div class="portal-menu-title">4. Pengaturan WiFi</div><div class="portal-menu-sub"><?= htmlspecialchars($genieacs_ssid ?: 'Ganti Nama & Sandi') ?></div></div>
+  <div class="portal-menu-card" id="menu-card-gangguan" onclick="togglePortalPanel('gangguan')"><div class="portal-menu-icon" style="background:linear-gradient(135deg,#ef4444,#b91c1c)"><i class="fas fa-tools"></i></div><div class="portal-menu-title">5. Tiket Gangguan</div><div class="portal-menu-sub"><?= count($tickets_pengaduan) ?> laporan</div></div>
+  <div class="portal-menu-card" id="menu-card-pembayaran" onclick="togglePortalPanel('pembayaran')"><div class="portal-menu-icon" style="background:linear-gradient(135deg,#8b5cf6,#6d28d9)"><i class="fas fa-money-bill-wave"></i></div><div class="portal-menu-title">6. Tiket Pembayaran</div><div class="portal-menu-sub"><?= count($tickets_pembayaran) ?> konfirmasi</div></div>
+</div>
+<div id="portal-panel-anchor"></div><div class="portal-panel-section mb-3" id="panel-profil">
+        <div>
             <div class="card h-100">
-                <div class="card-header bg-primary text-white">
+                <div class="card-header bg-primary text-white"><button type="button" class="btn btn-sm btn-outline-light float-end ms-1" onclick="closePortalPanels()"><i class="fas fa-times"></i></button>
                     <i class="fas fa-user-circle"></i> Data Diri & Paket
                     <a href="profil.php" class="btn btn-sm btn-light float-end">Edit Profil</a>
                 </div>
@@ -467,9 +485,11 @@ setInterval(updateJam, 1000);
             </div>
         </div>
 
-        <div class="col-md-6 mb-3">
+</div>
+<div class="portal-panel-section mb-3" id="panel-tagihan">
+        <div>
             <div class="card h-100">
-                <div class="card-header bg-success text-white">
+                <div class="card-header bg-success text-white"><button type="button" class="btn btn-sm btn-outline-light float-end ms-1" onclick="closePortalPanels()"><i class="fas fa-times"></i></button>
                     <i class="fas fa-file-invoice"></i> TAGIHAN
                     <a href="tagihan.php" class="btn btn-sm btn-light float-end">Lihat Semua</a>
                 </div>
@@ -528,14 +548,12 @@ setInterval(updateJam, 1000);
                 </div>
             </div>
         </div>
-    </div>
 
-    <!-- BARIS 4: TRAFIK | WIFI (BERDAMPINGAN) -->
-    <div class="row">
-        <!-- INFORMASI TRAFIK -->
-        <div class="col-md-6 mb-3">
+</div>
+<div class="portal-panel-section mb-3" id="panel-trafik">
+        <div>
             <div class="card h-100">
-                <div class="card-header bg-info text-white">
+                <div class="card-header bg-info text-white"><button type="button" class="btn btn-sm btn-outline-light float-end ms-1" onclick="closePortalPanels()"><i class="fas fa-times"></i></button>
                     <i class="fas fa-chart-line"></i> Informasi Trafik & Koneksi
                 </div>
                 <div class="card-body">
@@ -593,10 +611,11 @@ setInterval(updateJam, 1000);
             </div>
         </div>
 
-        <!-- PENGATURAN WIFI -->
-        <div class="col-md-6 mb-3">
+</div>
+<div class="portal-panel-section mb-3" id="panel-wifi">
+        <div>
             <div class="card h-100 border-warning">
-                <div class="card-header bg-warning text-dark">
+                <div class="card-header bg-warning text-dark"><button type="button" class="btn btn-sm btn-outline-light float-end ms-1" onclick="closePortalPanels()"><i class="fas fa-times"></i></button>
                     <i class="fas fa-wifi"></i> PENGATURAN WIFI
                     <span class="badge bg-<?= $device_status_class ?> float-end">
                         <?= $device_status ?>
@@ -690,13 +709,12 @@ setInterval(updateJam, 1000);
                 </div>
             </div>
         </div>
-    </div>
 
-    <!-- BARIS 5: TIKET GANGGUAN | TIKET PEMBAYARAN -->
-    <div class="row">
-        <div class="col-md-6 mb-3">
+</div>
+<div class="portal-panel-section mb-3" id="panel-gangguan">
+        <div>
             <div class="card h-100 border-danger">
-                <div class="card-header bg-danger text-white">
+                <div class="card-header bg-danger text-white"><button type="button" class="btn btn-sm btn-outline-light float-end ms-1" onclick="closePortalPanels()"><i class="fas fa-times"></i></button>
                     <i class="fas fa-wifi"></i> TIKET GANGGUAN
                     <a href="tiket_gangguan.php" class="btn btn-sm btn-light float-end">Buat Tiket +</a>
                 </div>
@@ -725,9 +743,11 @@ setInterval(updateJam, 1000);
             </div>
         </div>
 
-        <div class="col-md-6 mb-3">
+</div>
+<div class="portal-panel-section mb-3" id="panel-pembayaran">
+        <div>
             <div class="card h-100 border-success">
-                <div class="card-header bg-success text-white">
+                <div class="card-header bg-success text-white"><button type="button" class="btn btn-sm btn-outline-light float-end ms-1" onclick="closePortalPanels()"><i class="fas fa-times"></i></button>
                     <i class="fas fa-money-bill-wave"></i> TIKET PEMBAYARAN
                     <a href="tiket_pembayaran.php" class="btn btn-sm btn-light float-end">Buat Tiket +</a>
                 </div>
@@ -772,8 +792,12 @@ setInterval(updateJam, 1000);
                 </div>
             </div>
         </div>
-    </div>
 
+</div>
+<script>
+function closePortalPanels(){document.querySelectorAll('.portal-panel-section').forEach(e=>e.classList.remove('show'));document.querySelectorAll('.portal-menu-card').forEach(e=>e.classList.remove('active'));}
+function togglePortalPanel(k){var p=document.getElementById('panel-'+k),c=document.getElementById('menu-card-'+k);if(!p)return;var open=p.classList.contains('show');closePortalPanels();if(!open){p.classList.add('show');if(c)c.classList.add('active');var a=document.getElementById('portal-panel-anchor');if(a)a.scrollIntoView({behavior:'smooth',block:'start'});}}
+</script>
     <!-- BARIS 6: INFORMASI PEMBAYARAN -->
     <div class="row mt-3">
         <div class="col-md-12 mb-3">
