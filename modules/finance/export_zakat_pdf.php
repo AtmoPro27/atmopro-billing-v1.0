@@ -36,7 +36,13 @@ $stmt = $pdo->prepare("
 $stmt->execute([$dari, $sampai]);
 $pengeluaran = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-$total_masuk = array_sum(array_column($pemasukan, 'jumlah'));
+$tahun_periode = (int) date('Y', strtotime($dari));
+$stmt_saldo = $pdo->prepare("SELECT saldo FROM zakat_saldo_awal WHERE tahun = ?");
+$stmt_saldo->execute([$tahun_periode]);
+$saldo_tahun_lalu = (float) ($stmt_saldo->fetchColumn() ?: 0);
+
+$total_masuk_tahun_ini = array_sum(array_column($pemasukan, 'jumlah'));
+$total_masuk = $saldo_tahun_lalu + $total_masuk_tahun_ini;
 $total_keluar = array_sum(array_column($pengeluaran, 'jumlah'));
 $saldo = $total_masuk - $total_keluar;
 
@@ -46,7 +52,7 @@ foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
     $settings[$row['key_setting']] = $row['value'];
 }
 
-$company = htmlspecialchars($settings['company_name'] ?? 'Billing System');
+$company = htmlspecialchars($settings['company_name'] ?? 'Klasnet');
 $tagline = htmlspecialchars($settings['company_tagline'] ?? '');
 $address = htmlspecialchars($settings['company_address'] ?? '');
 $phone = htmlspecialchars($settings['company_phone'] ?? '');
@@ -89,13 +95,18 @@ th{background:#e8e8e8}
 <div class="section">A. PEMASUKAN ZAKAT</div>
 <table><thead><tr><th width="35">No</th><th width="85">Tanggal</th><th>Keterangan</th><th width="120">Jumlah (Rp)</th></tr></thead><tbody>';
 
-foreach ($pemasukan as $i => $row) {
-    $html .= '<tr><td>' . ($i+1) . '</td><td>' .
+$no_masuk = 1;
+if ($saldo_tahun_lalu > 0) {
+    $html .= '<tr style="background:#f8fafc;"><td>' . ($no_masuk++) . '</td><td>01-01-' . $tahun_periode . '</td><td><strong>Saldo Zakat Tahun Lalu (' . ($tahun_periode - 1) . ')</strong></td><td class="num"><strong>' .
+        $rupiah($saldo_tahun_lalu) . '</strong></td></tr>';
+}
+foreach ($pemasukan as $row) {
+    $html .= '<tr><td>' . ($no_masuk++) . '</td><td>' .
         date('d-m-Y', strtotime($row['tanggal'])) . '</td><td>' .
         htmlspecialchars($row['keterangan'] ?? '') . '</td><td class="num">' .
         $rupiah($row['jumlah']) . '</td></tr>';
 }
-if (!$pemasukan) $html .= '<tr><td colspan="4" style="text-align:center">Tidak ada pemasukan</td></tr>';
+if ($no_masuk === 1) $html .= '<tr><td colspan="4" style="text-align:center">Tidak ada pemasukan</td></tr>';
 
 $html .= '<tr class="total"><td colspan="3">TOTAL PEMASUKAN</td><td class="num">' . $rupiah($total_masuk) . '</td></tr></tbody></table>
 
