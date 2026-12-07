@@ -200,7 +200,7 @@ try {
                     <?php
                     try {
                         $stmt = $pdo->query("
-                            SELECT id, tanggal, jenis, keterangan, jumlah
+                            SELECT id, tanggal, jenis, keterangan, jumlah, bukti_belanja
                             FROM pengeluaran 
                             WHERE MONTH(tanggal) = MONTH(CURDATE()) AND YEAR(tanggal) = YEAR(CURDATE())
                             ORDER BY tanggal DESC
@@ -229,7 +229,7 @@ try {
                             echo '<td>' . htmlspecialchars($row['keterangan']) . '</td>';
                             echo '<td>Rp ' . number_format($row['jumlah'], 0, ',', '.') . '</td>';
                             echo '<td>
-                                    <a href="edit_pengeluaran.php?id=' . $row['id'] . '" class="btn btn-sm btn-warning"><i class="fas fa-edit"></i></a>
+                                    ' . (!empty($row['bukti_belanja']) ? '<a href="/' . htmlspecialchars($row['bukti_belanja']) . '" target="_blank" class="btn btn-sm btn-info text-white" title="Lihat Bukti Belanja"><i class="fas fa-eye"></i> Bukti</a> ' : '<span class="badge bg-light text-muted border">No Bukti</span> ') . '<a href="edit_pengeluaran.php?id=' . $row['id'] . '" class="btn btn-sm btn-warning"><i class="fas fa-edit"></i></a>
                                     <a href="delete_pengeluaran.php?id=' . $row['id'] . '" class="btn btn-sm btn-danger" onclick="return confirm(\'Yakin?\')"><i class="fas fa-trash"></i></a>
                                   </td>';
                             echo '</tr>';

@@ -15,11 +15,29 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $total = $jumlah_barang * $harga_satuan;
         $tanggal = $_POST['tanggal'] ?? date('Y-m-d');
         
-        $stmt = $pdo->prepare("INSERT INTO pengeluaran (jenis, keterangan, jumlah, tanggal) VALUES (?, ?, ?, ?)");
-        $stmt->execute([$jenis, $keterangan . ' (Jml: ' . $jumlah_barang . ' x Rp ' . number_format($harga_satuan, 0, ',', '.') . ')', $total, $tanggal . ' 00:00:00']);
+        $colCheck = $pdo->query("SHOW COLUMNS FROM pengeluaran LIKE 'bukti_belanja'")->fetch();
+        if (!$colCheck) $pdo->exec("ALTER TABLE pengeluaran ADD COLUMN bukti_belanja VARCHAR(255) NULL AFTER tanggal");
+
+        if (empty($_FILES['bukti_belanja']['name']) || $_FILES['bukti_belanja']['error'] !== UPLOAD_ERR_OK) {
+            throw new Exception('Bukti belanja wajib diunggah!');
+        }
+        $ext = strtolower(pathinfo($_FILES['bukti_belanja']['name'], PATHINFO_EXTENSION));
+        if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif', 'pdf'], true)) {
+            throw new Exception('Format file harus JPG, PNG, WEBP, atau PDF.');
+        }
+        $dir = __DIR__ . '/../../uploads/bukti_belanja/';
+        if (!is_dir($dir)) mkdir($dir, 0755, true);
+        $fn = 'nota_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+        if (!move_uploaded_file($_FILES['bukti_belanja']['tmp_name'], $dir . $fn)) {
+            throw new Exception('Gagal menyimpan file bukti belanja.');
+        }
+        $dbPath = 'uploads/bukti_belanja/' . $fn;
+
+        $stmt = $pdo->prepare("INSERT INTO pengeluaran (jenis, keterangan, jumlah, tanggal, bukti_belanja) VALUES (?, ?, ?, ?, ?)");
+        $stmt->execute([$jenis, $keterangan . ' (Jml: ' . $jumlah_barang . ' x Rp ' . number_format($harga_satuan, 0, ',', '.') . ')', $total, $tanggal . ' 00:00:00', $dbPath]);
         
         echo '<div class="alert alert-success">Pengeluaran berhasil ditambahkan! <a href="pengeluaran.php">Kembali</a></div>';
-    } catch(PDOException $e) {
+    } catch(Exception $e) {
         echo '<div class="alert alert-danger">Error: ' . $e->getMessage() . '</div>';
     }
 }
@@ -52,7 +70,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         <i class="fas fa-plus"></i> Tambah Pengeluaran
     </div>
     <div class="card-body">
-        <form method="POST" onsubmit="return validateForm()">
+        <form method="POST" enctype="multipart/form-data" onsubmit="return validateForm()">
             <div class="row">
                 <div class="col-md-6">
                     <div class="form-group">
@@ -99,7 +117,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 </div>
             </div>
             
-            <div class="total-box" id="totalBox">
+            <div class="form-group"><label class="form-label fw-bold">Bukti Belanja / Foto Nota <span class="text-danger">* (Wajib)</span></label><input type="file" name="bukti_belanja" id="bukti_belanja" class="form-control" accept="image/*,.pdf" required></div><div class="total-box" id="totalBox">
                 Rp 0
                 <small>Total Pengeluaran</small>
             </div>
