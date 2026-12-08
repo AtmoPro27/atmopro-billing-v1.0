@@ -8,7 +8,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         require_once __DIR__ . "/../../config/database.php";
         $pdo = Database::getInstance()->getConnection();
         
-        $jenis = $_POST['jenis'];
         $keterangan = $_POST['keterangan'];
         $jumlah_barang = str_replace(['.', ','], '', $_POST['jumlah_barang']);
         $harga_satuan = str_replace(['.', ','], '', $_POST['harga_satuan']);
@@ -18,20 +17,25 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $colCheck = $pdo->query("SHOW COLUMNS FROM pengeluaran LIKE 'bukti_belanja'")->fetch();
         if (!$colCheck) $pdo->exec("ALTER TABLE pengeluaran ADD COLUMN bukti_belanja VARCHAR(255) NULL AFTER tanggal");
 
-        if (empty($_FILES['bukti_belanja']['name']) || $_FILES['bukti_belanja']['error'] !== UPLOAD_ERR_OK) {
-            throw new Exception('Bukti belanja wajib diunggah!');
+        $jenis = $_POST['jenis'];
+        $dbPath = null;
+        $hasFile = !empty($_FILES['bukti_belanja']['name']) && $_FILES['bukti_belanja']['error'] === UPLOAD_ERR_OK;
+        if (!$hasFile && $jenis !== 'psb') {
+            throw new Exception('Bukti belanja wajib diunggah untuk kategori selain PSB!');
         }
-        $ext = strtolower(pathinfo($_FILES['bukti_belanja']['name'], PATHINFO_EXTENSION));
-        if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif', 'pdf'], true)) {
-            throw new Exception('Format file harus JPG, PNG, WEBP, atau PDF.');
+        if ($hasFile) {
+            $ext = strtolower(pathinfo($_FILES['bukti_belanja']['name'], PATHINFO_EXTENSION));
+            if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif', 'pdf'], true)) {
+                throw new Exception('Format file harus JPG, PNG, WEBP, atau PDF.');
+            }
+            $dir = __DIR__ . '/../../uploads/bukti_belanja/';
+            if (!is_dir($dir)) mkdir($dir, 0755, true);
+            $fn = 'nota_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+            if (!move_uploaded_file($_FILES['bukti_belanja']['tmp_name'], $dir . $fn)) {
+                throw new Exception('Gagal menyimpan file bukti belanja.');
+            }
+            $dbPath = 'uploads/bukti_belanja/' . $fn;
         }
-        $dir = __DIR__ . '/../../uploads/bukti_belanja/';
-        if (!is_dir($dir)) mkdir($dir, 0755, true);
-        $fn = 'nota_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
-        if (!move_uploaded_file($_FILES['bukti_belanja']['tmp_name'], $dir . $fn)) {
-            throw new Exception('Gagal menyimpan file bukti belanja.');
-        }
-        $dbPath = 'uploads/bukti_belanja/' . $fn;
 
         $stmt = $pdo->prepare("INSERT INTO pengeluaran (jenis, keterangan, jumlah, tanggal, bukti_belanja) VALUES (?, ?, ?, ?, ?)");
         $stmt->execute([$jenis, $keterangan . ' (Jml: ' . $jumlah_barang . ' x Rp ' . number_format($harga_satuan, 0, ',', '.') . ')', $total, $tanggal . ' 00:00:00', $dbPath]);
@@ -75,7 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 <div class="col-md-6">
                     <div class="form-group">
                         <label class="form-label">Jenis Pengeluaran</label>
-                        <select name="jenis" class="form-select" required>
+                        <select name="jenis" id="jenis_pengeluaran" class="form-select" required onchange="toggleBuktiRequired()">
                             <option value="rutin">RUTIN</option>
                             <option value="psb">PSB</option>
                             <option value="maintenance">MAINTENANCE</option>
@@ -117,7 +121,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 </div>
             </div>
             
-            <div class="form-group"><label class="form-label fw-bold">Bukti Belanja / Foto Nota <span class="text-danger">* (Wajib)</span></label><input type="file" name="bukti_belanja" id="bukti_belanja" class="form-control" accept="image/*,.pdf" required></div><div class="total-box" id="totalBox">
+            <div class="form-group"><label class="form-label fw-bold">Bukti Belanja / Foto Nota <span id="labelBuktiReq" class="text-danger">* (Wajib)</span></label><input type="file" name="bukti_belanja" id="bukti_belanja" class="form-control" accept="image/*,.pdf" required></div><div class="total-box" id="totalBox">
                 Rp 0
                 <small>Total Pengeluaran</small>
             </div>
@@ -160,6 +164,15 @@ document.getElementById('jumlah_barang').addEventListener('input', function(e) {
 document.getElementById('harga_satuan').addEventListener('input', function(e) {
     this.value = this.value.replace(/[^0-9]/g, '');
 });
+function toggleBuktiRequired() {
+    var isPsb = document.getElementById('jenis_pengeluaran').value === 'psb';
+    var inp = document.getElementById('bukti_belanja');
+    var lbl = document.getElementById('labelBuktiReq');
+    inp.required = !isPsb;
+    lbl.textContent = isPsb ? '(Opsional untuk PSB)' : '* (Wajib)';
+    lbl.className = isPsb ? 'text-muted' : 'text-danger';
+}
+document.addEventListener('DOMContentLoaded', toggleBuktiRequired);
 </script>
 
 <?php include '../../includes/footer.php'; ?>

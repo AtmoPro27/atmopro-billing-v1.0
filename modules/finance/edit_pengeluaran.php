@@ -36,7 +36,7 @@ try {
             $fn = 'nota_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
             if (move_uploaded_file($_FILES['bukti_belanja']['tmp_name'], $dir . $fn)) $buktiPath = 'uploads/bukti_belanja/' . $fn;
         }
-        if (empty($buktiPath)) throw new Exception('Bukti belanja wajib diunggah!');
+        if (empty($buktiPath) && $jenis !== 'psb') throw new Exception('Bukti belanja wajib diunggah untuk kategori selain PSB!');
         $stmt = $pdo->prepare("UPDATE pengeluaran SET jenis = ?, keterangan = ?, jumlah = ?, tanggal = ?, bukti_belanja = ? WHERE id = ?");
         $stmt->execute([$jenis, $keterangan, $jumlah, $tanggal, $buktiPath, $id]);
         $data['bukti_belanja'] = $buktiPath;
