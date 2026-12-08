@@ -4,7 +4,7 @@ require_once __DIR__ . "/../includes/routeros_api_new.php";
 
 $pdo = Database::getInstance()->getConnection();
 
-$stmt = $pdo->query("SELECT id_pelanggan, tipe_pelanggan FROM pelanggan WHERE status = 'active' OR tipe_pelanggan IN ('vip', 'fasum', 'nardi')");
+$stmt = $pdo->query("SELECT id_pelanggan, tipe_pelanggan FROM pelanggan WHERE status = 'active'");
 $billing_users = [];
 $tipe_users = [];
 while ($row = $stmt->fetch()) {
