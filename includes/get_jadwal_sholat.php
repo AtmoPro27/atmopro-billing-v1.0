@@ -46,7 +46,7 @@ function getJadwalSholatSragen() {
 $cache_file = __DIR__ . '/../cache/jadwal_sholat_cache.json';
 $cache_time = 3600;
 
-if (file_exists($cache_file) && (time() - filemtime($cache_file)) < $cache_time) {
+if (file_exists($cache_file) && date('Y-m-d', filemtime($cache_file)) === date('Y-m-d') && (time() - filemtime($cache_file)) < $cache_time) {
     $sholat_today = json_decode(file_get_contents($cache_file), true);
 } else {
     $sholat_today = getJadwalSholatSragen();

@@ -401,7 +401,7 @@ function getStatusBadge($status) {
     <div class="col-12 mb-3">
         <div class="card border-primary">
             <div class="card-header bg-primary text-white">
-                <i class="fas fa-calendar-alt"></i> JANGAN LUPA SHOLAT
+                <i class="fas fa-calendar-alt"></i> JANGAN LUPA SHOLAT <small class="d-block d-sm-inline fw-normal">(Untuk Wilayah Sragen dan Sekitarnya)</small>
             </div>
             <div class="card-body py-2">
                 <div class="row text-center">
