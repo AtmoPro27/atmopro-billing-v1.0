@@ -420,37 +420,37 @@ function getStatusBadge($status) {
                             <div class="col-4 col-md-2">
                                 <div class="rounded p-2 text-white shadow-sm" style="background: linear-gradient(135deg, #6366f1, #4338ca);">
                                     <small style="opacity:.9;"><i class="fas fa-moon"></i> Imsak</small><br>
-                                    <strong class="fs-6"><?= $sholat_today['imsak'] ?></strong>
+                                    <strong class="fs-6"><?= $sholat_today['imsak'] ?></strong><br><small style="opacity:.85;">WIB</small>
                                 </div>
                             </div>
                             <div class="col-4 col-md-2">
                                 <div class="rounded p-2 text-white shadow-sm" style="background: linear-gradient(135deg, #0ea5e9, #0369a1);">
                                     <small style="opacity:.9;"><i class="fas fa-cloud-sun"></i> Subuh</small><br>
-                                    <strong class="fs-6"><?= $sholat_today['subuh'] ?></strong>
+                                    <strong class="fs-6"><?= $sholat_today['subuh'] ?></strong><br><small style="opacity:.85;">WIB</small>
                                 </div>
                             </div>
                             <div class="col-4 col-md-2">
                                 <div class="rounded p-2 text-dark shadow-sm" style="background: linear-gradient(135deg, #fde047, #f59e0b);">
                                     <small style="opacity:.9;"><i class="fas fa-sun"></i> Dzuhur</small><br>
-                                    <strong class="fs-6"><?= $sholat_today['dzuhur'] ?></strong>
+                                    <strong class="fs-6"><?= $sholat_today['dzuhur'] ?></strong><br><small style="opacity:.85;">WIB</small>
                                 </div>
                             </div>
                             <div class="col-4 col-md-2">
                                 <div class="rounded p-2 text-white shadow-sm" style="background: linear-gradient(135deg, #f97316, #c2410c);">
                                     <small style="opacity:.9;"><i class="fas fa-sun"></i> Ashar</small><br>
-                                    <strong class="fs-6"><?= $sholat_today['ashar'] ?></strong>
+                                    <strong class="fs-6"><?= $sholat_today['ashar'] ?></strong><br><small style="opacity:.85;">WIB</small>
                                 </div>
                             </div>
                             <div class="col-4 col-md-2">
                                 <div class="rounded p-2 text-white shadow-sm" style="background: linear-gradient(135deg, #e11d48, #9f1239);">
                                     <small style="opacity:.9;"><i class="fas fa-cloud-moon"></i> Maghrib</small><br>
-                                    <strong class="fs-6"><?= $sholat_today['maghrib'] ?></strong>
+                                    <strong class="fs-6"><?= $sholat_today['maghrib'] ?></strong><br><small style="opacity:.85;">WIB</small>
                                 </div>
                             </div>
                             <div class="col-4 col-md-2">
                                 <div class="rounded p-2 text-white shadow-sm" style="background: linear-gradient(135deg, #4f46e5, #1e1b4b);">
                                     <small style="opacity:.9;"><i class="fas fa-star-and-crescent"></i> Isya</small><br>
-                                    <strong class="fs-6"><?= $sholat_today['isya'] ?></strong>
+                                    <strong class="fs-6"><?= $sholat_today['isya'] ?></strong><br><small style="opacity:.85;">WIB</small>
                                 </div>
                             </div>
                         </div>
