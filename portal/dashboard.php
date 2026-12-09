@@ -400,61 +400,76 @@ function getStatusBadge($status) {
 <div class="row mt-2">
     <div class="col-12 mb-3">
         <div class="card border-primary">
-            <div class="card-header bg-primary text-white">
+            <div class="card-header bg-primary text-white py-2">
                 <i class="fas fa-calendar-alt"></i> JANGAN LUPA SHOLAT <small class="d-block d-sm-inline fw-normal">(Untuk Wilayah Sragen dan Sekitarnya)</small>
             </div>
-            <div class="card-body py-2">
-                <div class="row text-center align-items-stretch g-2">
-                    <div class="col-md-2 mb-2">
-                        <div class="rounded p-2 text-white h-75 d-flex flex-column justify-content-center" style="background-color: #28a745;">
-                            <i class="fas fa-calendar-day"></i><br><strong><?= $nama_hari ?></strong><br><small class="d-block"><?= $tanggal ?></small><small class="d-block" style="opacity:.92; font-size: 11px;"><i class="fas fa-moon"></i> <?= htmlspecialchars($sholat_today['hijriah'] ?? '') ?></small>
+            <div class="card-body p-2">
+                <div class="row text-center g-2 align-items-stretch">
+                    <div class="col-6 col-md-2">
+                        <div class="rounded px-2 py-2 text-white d-flex flex-column justify-content-center" style="background-color: #28a745; min-height: 80px; line-height: 1.2;">
+                            <div class="mb-1"><i class="fas fa-calendar-day"></i> <strong><?= $nama_hari ?></strong></div>
+                            <small class="d-block"><?= $tanggal ?></small>
+                            <small class="d-block mt-1" style="opacity:.92; font-size: 11px;"><i class="fas fa-moon"></i> <?= htmlspecialchars($sholat_today['hijriah'] ?? '') ?></small>
                         </div>
                     </div>
-                    <div class="col-md-2 mb-2">
-                        <div class="rounded p-2 text-white h-75 d-flex flex-column justify-content-center" style="background-color: #003366;">
-                            <i class="fas fa-clock"></i><br><strong id="jam_sekarang"><?= date('H:i:s') ?></strong><br><small>WIB</small>
+                    <div class="col-6 col-md-2">
+                        <div class="rounded px-2 py-2 text-white d-flex flex-column justify-content-center" style="background-color: #003366; min-height: 80px; line-height: 1.2;">
+                            <small class="d-block mb-1" style="opacity:.9;"><i class="fas fa-clock"></i> Jam</small>
+                            <strong id="jam_sekarang" class="fs-6 d-block"><?= date('H:i:s') ?></strong>
+                            <small class="d-block mt-1" style="opacity:.85;">WIB</small>
                         </div>
                     </div>
-                    <div class="col-md-8 mb-2">
-                        <div class="row g-2 h-100">
+                    <div class="col-12 col-md-8">
+                        <div class="row g-2">
                             <div class="col-4 col-md-2">
-                                <div class="rounded p-2 text-white shadow-sm h-75 d-flex flex-column justify-content-center" style="background: linear-gradient(135deg, #6366f1, #4338ca);">
-                                    <small style="opacity:.9;"><i class="fas fa-moon"></i> Imsak</small><br>
-                                    <strong class="fs-6"><?= $sholat_today['imsak'] ?></strong><br><small style="opacity:.85;">WIB</small>
+                                <div class="rounded px-1 py-2 text-white shadow-sm d-flex flex-column justify-content-center" style="background: linear-gradient(135deg, #6366f1, #4338ca); min-height: 80px; line-height: 1.2;">
+                                    <small class="d-block mb-1" style="opacity:.9;"><i class="fas fa-moon"></i> Imsak</small>
+                                    <strong class="fs-6 d-block"><?= $sholat_today['imsak'] ?></strong>
+                                    <small class="d-block mt-1" style="opacity:.85;">WIB</small>
                                 </div>
                             </div>
                             <div class="col-4 col-md-2">
-                                <div class="rounded p-2 text-white shadow-sm h-75 d-flex flex-column justify-content-center" style="background: linear-gradient(135deg, #0ea5e9, #0369a1);">
-                                    <small style="opacity:.9;"><i class="fas fa-cloud-sun"></i> Subuh</small><br>
-                                    <strong class="fs-6"><?= $sholat_today['subuh'] ?></strong><br><small style="opacity:.85;">WIB</small>
+                                <div class="rounded px-1 py-2 text-white shadow-sm d-flex flex-column justify-content-center" style="background: linear-gradient(135deg, #0ea5e9, #0369a1); min-height: 80px; line-height: 1.2;">
+                                    <small class="d-block mb-1" style="opacity:.9;"><i class="fas fa-cloud-sun"></i> Subuh</small>
+                                    <strong class="fs-6 d-block"><?= $sholat_today['subuh'] ?></strong>
+                                    <small class="d-block mt-1" style="opacity:.85;">WIB</small>
                                 </div>
                             </div>
                             <div class="col-4 col-md-2">
-                                <div class="rounded p-2 text-dark shadow-sm h-75 d-flex flex-column justify-content-center" style="background: linear-gradient(135deg, #fde047, #f59e0b);">
-                                    <small style="opacity:.9;"><i class="fas fa-sun"></i> Dzuhur</small><br>
-                                    <strong class="fs-6"><?= $sholat_today['dzuhur'] ?></strong><br><small style="opacity:.85;">WIB</small>
+                                <div class="rounded px-1 py-2 text-dark shadow-sm d-flex flex-column justify-content-center" style="background: linear-gradient(135deg, #fde047, #f59e0b); min-height: 80px; line-height: 1.2;">
+                                    <small class="d-block mb-1" style="opacity:.9;"><i class="fas fa-sun"></i> Dzuhur</small>
+                                    <strong class="fs-6 d-block"><?= $sholat_today['dzuhur'] ?></strong>
+                                    <small class="d-block mt-1" style="opacity:.85;">WIB</small>
                                 </div>
                             </div>
                             <div class="col-4 col-md-2">
-                                <div class="rounded p-2 text-white shadow-sm h-75 d-flex flex-column justify-content-center" style="background: linear-gradient(135deg, #f97316, #c2410c);">
-                                    <small style="opacity:.9;"><i class="fas fa-sun"></i> Ashar</small><br>
-                                    <strong class="fs-6"><?= $sholat_today['ashar'] ?></strong><br><small style="opacity:.85;">WIB</small>
+                                <div class="rounded px-1 py-2 text-white shadow-sm d-flex flex-column justify-content-center" style="background: linear-gradient(135deg, #f97316, #c2410c); min-height: 80px; line-height: 1.2;">
+                                    <small class="d-block mb-1" style="opacity:.9;"><i class="fas fa-sun"></i> Ashar</small>
+                                    <strong class="fs-6 d-block"><?= $sholat_today['ashar'] ?></strong>
+                                    <small class="d-block mt-1" style="opacity:.85;">WIB</small>
                                 </div>
                             </div>
                             <div class="col-4 col-md-2">
-                                <div class="rounded p-2 text-white shadow-sm h-75 d-flex flex-column justify-content-center" style="background: linear-gradient(135deg, #e11d48, #9f1239);">
-                                    <small style="opacity:.9;"><i class="fas fa-cloud-moon"></i> Maghrib</small><br>
-                                    <strong class="fs-6"><?= $sholat_today['maghrib'] ?></strong><br><small style="opacity:.85;">WIB</small>
+                                <div class="rounded px-1 py-2 text-white shadow-sm d-flex flex-column justify-content-center" style="background: linear-gradient(135deg, #e11d48, #9f1239); min-height: 80px; line-height: 1.2;">
+                                    <small class="d-block mb-1" style="opacity:.9;"><i class="fas fa-cloud-moon"></i> Maghrib</small>
+                                    <strong class="fs-6 d-block"><?= $sholat_today['maghrib'] ?></strong>
+                                    <small class="d-block mt-1" style="opacity:.85;">WIB</small>
                                 </div>
                             </div>
                             <div class="col-4 col-md-2">
-                                <div class="rounded p-2 text-white shadow-sm h-75 d-flex flex-column justify-content-center" style="background: linear-gradient(135deg, #4f46e5, #1e1b4b);">
-                                    <small style="opacity:.9;"><i class="fas fa-star-and-crescent"></i> Isya</small><br>
-                                    <strong class="fs-6"><?= $sholat_today['isya'] ?></strong><br><small style="opacity:.85;">WIB</small>
+                                <div class="rounded px-1 py-2 text-white shadow-sm d-flex flex-column justify-content-center" style="background: linear-gradient(135deg, #4f46e5, #1e1b4b); min-height: 80px; line-height: 1.2;">
+                                    <small class="d-block mb-1" style="opacity:.9;"><i class="fas fa-star-and-crescent"></i> Isya</small>
+                                    <strong class="fs-6 d-block"><?= $sholat_today['isya'] ?></strong>
+                                    <small class="d-block mt-1" style="opacity:.85;">WIB</small>
                                 </div>
                             </div>
                         </div>
                     </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
                 </div>
             </div>
         </div>
