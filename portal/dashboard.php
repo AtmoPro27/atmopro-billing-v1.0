@@ -407,7 +407,7 @@ function getStatusBadge($status) {
                 <div class="row text-center">
                     <div class="col-md-2 mb-2">
                         <div class="rounded p-2 text-white" style="background-color: #28a745;">
-                            <i class="fas fa-calendar-day"></i><br><strong><?= $nama_hari ?></strong><br><small><?= $tanggal ?></small>
+                            <i class="fas fa-calendar-day"></i><br><strong><?= $nama_hari ?></strong><br><small class="d-block"><?= $tanggal ?></small><small class="d-block" style="opacity:.92; font-size: 11px;"><i class="fas fa-moon"></i> <?= htmlspecialchars($sholat_today['hijriah'] ?? '') ?></small>
                         </div>
                     </div>
                     <div class="col-md-2 mb-2">
