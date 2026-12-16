@@ -381,7 +381,7 @@ try {
                 $stmt_tg_users = $pdo->query("
                     SELECT DISTINCT telegram_chat_id
                     FROM users
-                    WHERE role IN ('admin', 'super_admin', 'kasir')
+                    WHERE role IN ('super_admin', 'kasir')
                       AND is_active = 1
                       AND telegram_chat_id IS NOT NULL
                       AND telegram_chat_id != ''
@@ -424,7 +424,7 @@ try {
                 $stmt_wa_users = $pdo->query("
                     SELECT DISTINCT phone
                     FROM users
-                    WHERE role IN ('admin', 'super_admin', 'kasir')
+                    WHERE role IN ('super_admin', 'kasir')
                       AND is_active = 1
                       AND phone IS NOT NULL
                       AND phone != ''
