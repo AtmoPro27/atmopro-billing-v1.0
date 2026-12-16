@@ -356,12 +356,13 @@ $pdo = Database::getInstance()->getConnection();
 
                             if (count($rekening) > 0) {
                                 echo '<div class="table-responsive">';
-                                echo '<table class="table table-sm table-borderless">';
+                                echo '<table class="table table-sm table-borderless mb-0 align-middle" style="font-size: 0.78rem;">';
                                 foreach ($rekening as $rek) {
                                     echo '<tr>';
-                                    echo '<td width="100"><i class="fas fa-university"></i> ' . htmlspecialchars($rek['bank_name']) . '</td>';
-                                    echo '<td><strong>' . htmlspecialchars($rek['account_number']) . '</strong></td>';
-                                    echo '<td>a.n. ' . htmlspecialchars($rek['account_name']) . '</td>';
+                                    echo '<td class="text-nowrap pe-2"><i class="fas fa-university me-1"></i> ' . htmlspecialchars($rek['bank_name']) . '</td>';
+                                    $accNum = htmlspecialchars($rek['account_number']);
+                                    echo '<td class="text-nowrap pe-2"><strong class="me-2">' . $accNum . '</strong><button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" style="font-size: 0.72rem;" onclick="copyRekening(this, \'' . $accNum . '\')" title="Salin Nomor Rekening"><i class="fas fa-copy"></i> Salin</button></td>';
+                                    echo '<td class="text-nowrap">a.n. ' . htmlspecialchars($rek['account_name']) . '</td>';
                                     echo '</tr>';
                                 }
                                 echo '</table></div>';
@@ -386,3 +387,66 @@ $pdo = Database::getInstance()->getConnection();
 </div>
 
 <?php include '../includes/footer_portal.php'; ?>
+
+<script>
+function copyRekening(btn, text) {
+    const showToast = (msg) => {
+        let toast = document.getElementById('copyRekToast');
+        if (!toast) {
+            toast = document.createElement('div');
+            toast.id = 'copyRekToast';
+            toast.style.cssText = 'position:fixed;top:20px;left:50%;transform:translateX(-50%);z-index:99999;background:#198754;color:#fff;padding:10px 18px;border-radius:8px;font-size:14px;font-weight:600;box-shadow:0 4px 12px rgba(0,0,0,0.25);display:flex;align-items:center;gap:8px;transition:opacity 0.3s ease;white-space:nowrap;';
+            document.body.appendChild(toast);
+        }
+        toast.innerHTML = '<i class="fas fa-check-circle"></i> <span>' + msg + '</span>';
+        toast.style.opacity = '1';
+        toast.style.display = 'flex';
+        clearTimeout(toast._timer);
+        toast._timer = setTimeout(() => {
+            toast.style.opacity = '0';
+            setTimeout(() => { toast.style.display = 'none'; }, 300);
+        }, 2500);
+    };
+
+    const done = () => {
+        showToast('Nomor rekening ' + text + ' berhasil disalin!');
+        if (btn && btn.dataset.copying !== '1') {
+            btn.dataset.copying = '1';
+            const origHtml = btn.innerHTML;
+            btn.classList.remove('btn-outline-secondary');
+            btn.classList.add('btn-success');
+            btn.innerHTML = '<i class="fas fa-check"></i> Tersalin';
+            setTimeout(() => {
+                btn.classList.remove('btn-success');
+                btn.classList.add('btn-outline-secondary');
+                btn.innerHTML = origHtml;
+                delete btn.dataset.copying;
+            }, 1800);
+        }
+    };
+
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(done).catch(() => {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            done();
+        });
+    } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        done();
+    }
+}
+</script>
