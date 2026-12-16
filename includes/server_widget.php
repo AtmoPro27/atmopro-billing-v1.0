@@ -1,6 +1,6 @@
 <?php
-if (!function_exists('getBilling SystemServerTemp')) {
-    function getBilling SystemServerTemp(): array {
+if (!function_exists('getServerTemp')) {
+    function getServerTemp(): array {
         $files = array_merge(
             glob('/sys/class/thermal/thermal_zone*/temp') ?: [],
             glob('/sys/class/hwmon/hwmon*/temp*_input') ?: []
@@ -86,8 +86,8 @@ function getServerStats() {
         $disk_used = 0;
         $disk_percent = 0;
         
-        $disk_total_bytes = @disk_total_space('/');
-        $disk_free_bytes = @disk_free_space('/');
+        $disk_total_bytes = @disk_total_space(__DIR__);
+        $disk_free_bytes = @disk_free_space(__DIR__);
         
         if ($disk_total_bytes && $disk_free_bytes) {
             $disk_total = round($disk_total_bytes / 1024 / 1024 / 1024, 2);
@@ -132,7 +132,7 @@ function getServerStats() {
             'uptime_hours' => $uptime_hours,
             'uptime_mins' => $uptime_mins,
             'db_size' => $db_size,
-            'temp' => getBilling SystemServerTemp(),
+            'temp' => getServerTemp(),
         ];
     }
 }

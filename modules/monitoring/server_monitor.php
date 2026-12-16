@@ -44,8 +44,8 @@ if (@is_readable('/proc/meminfo')) {
 $disk_total = 0;
 $disk_used = 0;
 $disk_percent = 0;
-$disk_total_bytes = @disk_total_space('/');
-$disk_free_bytes = @disk_free_space('/');
+$disk_total_bytes = @disk_total_space(__DIR__);
+$disk_free_bytes = @disk_free_space(__DIR__);
 if ($disk_total_bytes && $disk_free_bytes) {
     $disk_total = round($disk_total_bytes / 1024 / 1024 / 1024, 2);
     $disk_free = round($disk_free_bytes / 1024 / 1024 / 1024, 2);
@@ -86,8 +86,8 @@ try {
 $php_version = PHP_VERSION;
 $php_memory = round(memory_get_usage() / 1024 / 1024, 2);
 
-if (!function_exists('getBilling SystemServerTemp')) {
-    function getBilling SystemServerTemp(): array {
+if (!function_exists('getServerTemp')) {
+    function getServerTemp(): array {
         $files = array_merge(
             glob('/sys/class/thermal/thermal_zone*/temp') ?: [],
             glob('/sys/class/hwmon/hwmon*/temp*_input') ?: []
@@ -108,7 +108,7 @@ if (!function_exists('getBilling SystemServerTemp')) {
         return ['val' => $val, 'label' => 'PANAS POL', 'bs' => 'danger'];
     }
 }
-$srvTemp = getBilling SystemServerTemp();
+$srvTemp = getServerTemp();
 
 function getColor($percent) {
     if ($percent < 60) return 'success';
@@ -199,7 +199,7 @@ function getColor($percent) {
                     <i class="fas fa-database fa-3x text-primary"></i>
                     <h5 class="mt-3">Database</h5>
                     <h3><?= $db_size ?> MB</h3>
-                    <small class="text-muted">Billing System_billing</small>
+                    <small class="text-muted"><?php echo htmlspecialchars($db_name ?? DB_NAME ?? "billing_db"); ?></small>
                 </div>
             </div>
         </div>
