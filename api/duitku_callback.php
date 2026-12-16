@@ -314,7 +314,7 @@ try {
             $teknisi_list = $stmt_teknisi->fetchAll(PDO::FETCH_COLUMN);
 
             $wa_data = [
-                'company_name' => $company_name ?: 'Billing System',
+                'company_name' => $company_name ?: 'KLASNET',
                 'customer_name' => $wa_invoice['nama_lengkap'],
                 'customer_id' => $wa_invoice['id_pelanggan'],
                 'invoice_no' => $wa_invoice['no_invoice'],
@@ -353,6 +353,110 @@ try {
              ' error=' . $wa_error->getMessage());
     }
 
+    // Kirim notifikasi ke Admin & Kasir (Telegram + WhatsApp) setelah pembayaran PG sukses.
+    try {
+        $stmt_adm_inv = $pdo->prepare("
+            SELECT i.*, p.nama_lengkap, p.id_pelanggan, p.no_telepon
+            FROM invoice i
+            JOIN pelanggan p ON i.pelanggan_id = p.id
+            WHERE i.id = ?
+            LIMIT 1
+        ");
+        $stmt_adm_inv->execute([$invoice['id']]);
+        $adm_inv = $stmt_adm_inv->fetch(PDO::FETCH_ASSOC);
+
+        if ($adm_inv) {
+            $stmt_cfg = $pdo->prepare("SELECT value FROM pengaturan WHERE key_setting = ?");
+            $stmt_cfg->execute(['company_name']);
+            $comp_name = $stmt_cfg->fetchColumn() ?: 'BILLING SYSTEM';
+
+            $cust_name_safe = str_replace(['*', '_', '`', '['], '', (string)($adm_inv['nama_lengkap'] ?? '-'));
+            $amt_fmt = 'Rp ' . number_format((float)$adm_inv['jumlah'], 0, ',', '.');
+            $paid_time = !empty($adm_inv['tgl_bayar']) ? date('d-m-Y H:i', strtotime($adm_inv['tgl_bayar'])) : date('d-m-Y H:i');
+
+            // 1. Notifikasi Telegram ke Admin / Super Admin / Kasir
+            if (file_exists(__DIR__ . '/../includes/telegram_notification.php')) {
+                require_once __DIR__ . '/../includes/telegram_notification.php';
+
+                $stmt_tg_users = $pdo->query("
+                    SELECT DISTINCT telegram_chat_id
+                    FROM users
+                    WHERE role IN ('admin', 'super_admin', 'kasir')
+                      AND is_active = 1
+                      AND telegram_chat_id IS NOT NULL
+                      AND telegram_chat_id != ''
+                ");
+                $tg_chat_ids = $stmt_tg_users->fetchAll(PDO::FETCH_COLUMN);
+
+                $stmt_cfg->execute(['telegram_chat_id']);
+                $default_chat_id = $stmt_cfg->fetchColumn();
+                if (!empty($default_chat_id) && !in_array($default_chat_id, $tg_chat_ids, true)) {
+                    $tg_chat_ids[] = $default_chat_id;
+                }
+
+                if (!empty($tg_chat_ids) && function_exists('sendTelegramNotification')) {
+                    $tg_msg = "💰 *PEMBAYARAN ONLINE BERHASIL*\n\n"
+                        . "Pelanggan: *{$cust_name_safe}* (`{$adm_inv['id_pelanggan']}`)\n"
+                        . "No. Invoice: `{$adm_inv['no_invoice']}`\n"
+                        . "Nominal: *{$amt_fmt}*\n"
+                        . "Metode: PAYMENT GATEWAY (Duitku)\n"
+                        . ($reference !== '' ? "Ref: `{$reference}`\n" : '')
+                        . "Waktu: {$paid_time}\n\n"
+                        . "_{$comp_name}_";
+
+                    $tg_sent = 0;
+                    foreach ($tg_chat_ids as $cid) {
+                        $tg_res = sendTelegramNotification($pdo, $cid, $tg_msg, 'payment_gateway_admin');
+                        if (!empty($tg_res['success'])) {
+                            $tg_sent++;
+                        }
+                    }
+                    $log('TG ADMIN AUTO: invoice=' . $merchant_order_id . ' sent=' . $tg_sent . '/' . count($tg_chat_ids));
+                } else {
+                    $log('TG ADMIN SKIPPED: tidak ada telegram_chat_id admin/kasir');
+                }
+            }
+
+            // 2. Notifikasi WhatsApp ke Admin / Super Admin / Kasir
+            if (file_exists(__DIR__ . '/../includes/wa_notification.php')) {
+                require_once __DIR__ . '/../includes/wa_notification.php';
+
+                $stmt_wa_users = $pdo->query("
+                    SELECT DISTINCT phone
+                    FROM users
+                    WHERE role IN ('admin', 'super_admin', 'kasir')
+                      AND is_active = 1
+                      AND phone IS NOT NULL
+                      AND phone != ''
+                ");
+                $admin_phones = $stmt_wa_users->fetchAll(PDO::FETCH_COLUMN);
+
+                if (!empty($admin_phones) && function_exists('sendWANotification')) {
+                    $wa_adm_msg = "*PEMBAYARAN ONLINE BERHASIL*\n\n"
+                        . "Pelanggan: *{$adm_inv['nama_lengkap']}* ({$adm_inv['id_pelanggan']})\n"
+                        . "No. Invoice: {$adm_inv['no_invoice']}\n"
+                        . "Nominal: *{$amt_fmt}*\n"
+                        . "Metode: PAYMENT GATEWAY (Duitku)\n"
+                        . ($reference !== '' ? "Ref: {$reference}\n" : '')
+                        . "Waktu: {$paid_time}\n\n"
+                        . "_{$comp_name}_";
+
+                    $wa_sent = 0;
+                    foreach ($admin_phones as $adm_phone) {
+                        $wa_adm_res = sendWANotification($pdo, $adm_phone, $wa_adm_msg, 'invoice_paid_pg_admin');
+                        if (!empty($wa_adm_res['success'])) {
+                            $wa_sent++;
+                        }
+                    }
+                    $log('WA ADMIN AUTO: invoice=' . $merchant_order_id . ' sent=' . $wa_sent . '/' . count($admin_phones));
+                } else {
+                    $log('WA ADMIN SKIPPED: tidak ada nomor WA admin/kasir');
+                }
+            }
+        }
+    } catch (Throwable $adm_notif_err) {
+        $log('ADMIN NOTIF ERROR: invoice=' . $merchant_order_id . ' error=' . $adm_notif_err->getMessage());
+    }
     $log('SUCCESS: invoice=' . $merchant_order_id .
          ' reference=' . $reference);
 
