@@ -73,26 +73,38 @@ function oltDecodePassword(?string $enc): string
 
 function httpGetBasicAuth(string $url, string $user, string $pass, int $timeout = 12): array
 {
-    $ch = curl_init();
-    curl_setopt_array($ch, [
-        CURLOPT_URL => $url,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_CONNECTTIMEOUT => 5,
-        CURLOPT_TIMEOUT => $timeout,
-        CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
-        CURLOPT_USERPWD => "{$user}:{$pass}",
-    ]);
-    $body = curl_exec($ch);
-    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $curlErr = curl_error($ch);
-    curl_close($ch);
+    $doReq = function () use ($url, $user, $pass, $timeout): array {
+        $ch = curl_init();
+        curl_setopt_array($ch, [
+            CURLOPT_URL => $url,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT => $timeout,
+            CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
+            CURLOPT_USERPWD => "{$user}:{$pass}",
+            CURLOPT_HTTPHEADER => ['Connection: close'],
+            CURLOPT_FORBID_REUSE => true,
+            CURLOPT_FRESH_CONNECT => true,
+        ]);
+        $body = curl_exec($ch);
+        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlErr = curl_error($ch);
+        curl_close($ch);
+        return [
+            'ok' => ($body !== false && $httpCode === 200),
+            'code' => $httpCode,
+            'error' => $curlErr,
+            'body' => (string)$body,
+        ];
+    };
 
-    return [
-        'ok' => ($body !== false && $httpCode === 200),
-        'code' => $httpCode,
-        'error' => $curlErr,
-        'body' => (string)$body,
-    ];
+    $res = $doReq();
+    // Jika Hioso membalas 401 karena single-session lock sesaat, jeda 1.5 detik lalu retry 1x
+    if ($res['code'] === 401) {
+        usleep(1500000);
+        $res = $doReq();
+    }
+    return $res;
 }
 
 function fetchHiosoOnus(array $olt): array
