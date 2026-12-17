@@ -596,29 +596,67 @@ function autoMatchOnuCustomers(PDO $pdo): array
         }
     }
 
-    // 1. Tarik dari GenieACS NBI
+        // 1. Tarik dari GenieACS NBI (struktur array numerik dengan sub-key 'parameters')
+    $custByDevId = [];
+    foreach ($customers as $c) {
+        $did = trim((string)($c['genieacs_device_id'] ?? ''));
+        if ($did !== '') $custByDevId[$did] = $c;
+    }
+
     if (file_exists(__DIR__ . '/genieacs_functions.php')) {
         try {
             require_once __DIR__ . '/genieacs_functions.php';
             if (function_exists('getGenieACSDevices')) {
-                $gRes = getGenieACSDevices(1000);
-                $devices = $gRes['data'] ?? $gRes['devices'] ?? (is_array($gRes) ? $gRes : []);
+                $devices = getGenieACSDevices(1000);
+                if (isset($devices['devices'])) $devices = $devices['devices'];
                 foreach ((array)$devices as $dev) {
                     if (!is_array($dev)) continue;
-                    $devId = (string)($dev['_id'] ?? '');
-                    $pppoeUser = strtolower(trim((string)(
-                        $dev['InternetGatewayDevice']['LANDevice']['1']['LANHostConfigManagement']['PPPoE']['Username']['_value']
-                        ?? $dev['InternetGatewayDevice']['LANDevice']['1']['LANHostConfigManagement']['Username']['_value']
-                        ?? $dev['VirtualParameters']['pppoeUsername']['_value'] ?? ''
-                    )));
-                    if ($pppoeUser === '') continue;
+                    $devId = trim((string)($dev['device_id'] ?? $dev['_id'] ?? ''));
+                    $params = is_array($dev['parameters'] ?? null) ? $dev['parameters'] : $dev;
 
-                    $cleanId = preg_replace('/[^0-9A-Fa-f]/', '', $devId);
-                    if (strlen($cleanId) >= 12) {
-                        $mc = strtoupper(substr($cleanId, -12));
+                    // Ekstrak PPPoE Username & WAN MAC dari tree parameters secara rekursif
+                    $pppoeUser = '';
+                    $wanMacs = [];
+                    $stack = [$params];
+                    while (!empty($stack)) {
+                        $node = array_pop($stack);
+                        if (!is_array($node)) continue;
+                        foreach ($node as $k => $v) {
+                            if ($k === 'Username' && is_array($v) && !empty($v['_value'])) {
+                                $val = strtolower(trim((string)$v['_value']));
+                                if ($val !== '' && $val !== 'admin' && $val !== 'user') {
+                                    $pppoeUser = $val;
+                                }
+                            } elseif ($k === 'MACAddress' && is_array($v) && !empty($v['_value'])) {
+                                $mc = normalizeMacClean((string)$v['_value']);
+                                if ($mc !== '') $wanMacs[$mc] = true;
+                            } elseif (is_array($v) && !isset($v['_value'])) {
+                                // Hindari masuk ke daftar client WiFi/DHCP (Hosts) agar tidak mengambil MAC HP pelanggan
+                                if ($k !== 'Hosts') {
+                                    $stack[] = $v;
+                                }
+                            }
+                        }
+                    }
+
+                    // Tambahkan juga 12 hex terakhir dari device_id jika ada
+                    $cleanDevHex = preg_replace('/[^0-9A-Fa-f]/', '', $devId);
+                    if (strlen($cleanDevHex) >= 12) {
+                        $wanMacs[strtoupper(substr($cleanDevHex, -12))] = true;
+                    }
+
+                    // Tentukan pelanggan pemilik device GenieACS ini
+                    $matchedCust = null;
+                    if ($devId !== '' && isset($custByDevId[$devId])) {
+                        $matchedCust = $custByDevId[$devId];
+                    } elseif ($pppoeUser !== '' && isset($custByIdPel[$pppoeUser])) {
+                        $matchedCust = $custByIdPel[$pppoeUser];
+                    }
+
+                    foreach (array_keys($wanMacs) as $mc) {
                         $macMap[$mc] = [
-                            'cust' => $custByIdPel[$pppoeUser] ?? null,
-                            'username' => $pppoeUser,
+                            'cust' => $matchedCust,
+                            'username' => $pppoeUser ?: ($matchedCust['id_pelanggan'] ?? ''),
                             'source' => 'GenieACS',
                         ];
                     }
