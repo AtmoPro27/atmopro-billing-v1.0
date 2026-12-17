@@ -926,14 +926,20 @@ function deleteOnuFromOlt(PDO $pdo, int $oltOnuRowId): array
             ],
         ]);
 
-        // Coba /onu_allow_list?form=delete dulu, fallback ke /onumgmt?form=config
+        // HSGQ memakai method="set" untuk semua endpoint ?form=delete / ?form=config
+        $attempts = [
+            ['/onu_allow_list?form=delete', ['method' => 'set', 'param' => ['port_id' => $portNum, 'onu_id' => (int)$row['onu_id'], 'macaddr' => strtolower((string)$row['mac_address'])]]],
+            ['/onu_allow_list?form=delete', ['method' => 'set', 'param' => ['port_id' => $portNum, 'onu_id' => [(int)$row['onu_id']]]]],
+            ['/onumgmt?form=config', ['method' => 'set', 'param' => ['port_id' => $portNum, 'onu_id' => (int)$row['onu_id'], 'action' => 'delete']]],
+        ];
+
         $dJson = null;
-        foreach (['/onu_allow_list?form=delete', '/onumgmt?form=config'] as $delEp) {
+        foreach ($attempts as [$delEp, $payloadArr]) {
             $ch2 = curl_init();
             curl_setopt_array($ch2, [
                 CURLOPT_URL => "{$baseUrl}{$delEp}",
                 CURLOPT_POST => true,
-                CURLOPT_POSTFIELDS => $delPayload,
+                CURLOPT_POSTFIELDS => json_encode($payloadArr),
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_TIMEOUT => 12,
                 CURLOPT_HTTPHEADER => $headers,
@@ -950,10 +956,12 @@ function deleteOnuFromOlt(PDO $pdo, int $oltOnuRowId): array
             if (is_array($tmp)) $dJson = $tmp;
         }
 
-        // Save config & logout sesi HSGQ
+        // Save config HSGQ (POST method=set + GET fallback) & logout sesi
         $ch3 = curl_init();
         curl_setopt_array($ch3, [
             CURLOPT_URL => "{$baseUrl}/system?form=save",
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode(['method' => 'set', 'param' => new stdClass()]),
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 12,
             CURLOPT_HTTPHEADER => $headers,
