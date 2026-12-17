@@ -553,7 +553,26 @@ function findBestMacMatch(string $macClean, array $macMap): ?array
     if (isset($macMap[$macClean])) {
         return $macMap[$macClean];
     }
-    // Cek offset MAC WAN vs MAC PON pada OUI vendor yang sama (selisih -16 s.d. +16)
+
+    // 1. Cek 11 karakter hex pertama identik (hanya digit terakhir yang berbeda)
+    $prefix11 = substr($macClean, 0, 11);
+    $lastNib = hexdec(substr($macClean, 11, 1));
+    $best11 = null;
+    $best11Diff = 99;
+    foreach ($macMap as $candMac => $info) {
+        if (substr($candMac, 0, 11) === $prefix11) {
+            $d = abs($lastNib - hexdec(substr($candMac, 11, 1)));
+            if ($d < $best11Diff) {
+                $best11Diff = $d;
+                $best11 = $info;
+            }
+        }
+    }
+    if ($best11 !== null) {
+        return $best11;
+    }
+
+    // 2. Fallback: Cek offset MAC WAN vs MAC PON pada OUI vendor yang sama (selisih -16 s.d. +16)
     $oui = substr($macClean, 0, 6);
     $nic = hexdec(substr($macClean, 6, 6));
     $best = null;
