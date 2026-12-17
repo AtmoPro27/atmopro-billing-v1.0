@@ -48,6 +48,8 @@ function ensureOltTables(PDO $pdo): void
             KEY idx_loss_cat (loss_category)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     ");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS olt_onu_aliases (id INT AUTO_INCREMENT PRIMARY KEY, mac_clean VARCHAR(20) NOT NULL UNIQUE, pelanggan_id INT DEFAULT NULL, id_pelanggan VARCHAR(64) DEFAULT NULL, custom_name VARCHAR(150) NOT NULL, match_source VARCHAR(50) DEFAULT 'manual', updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 }
 
 function oltEncodePassword(string $plain): string
@@ -152,7 +154,7 @@ function fetchHiosoOnus(array $olt): array
 
             if (strcasecmp($rawStatus, 'Up') === 0) {
                 $status = 'Online';
-                if ($rxNum !== null && $rxNum < -27.0) {
+                if ($rxNum !== null && $rxNum < -26.0) {
                     $lossReason = 'Redaman Tinggi (' . number_format($rxNum, 2) . ' dBm)';
                     $lossCategory = 'weak_rx';
                 } else {
@@ -255,7 +257,7 @@ function fetchHiosoOnus(array $olt): array
 
             if (strcasecmp($rawStatus, 'Up') === 0) {
                 $status = 'Online';
-                if ($rxNum !== null && $rxNum < -27.0) {
+                if ($rxNum !== null && $rxNum < -26.0) {
                     $lossReason = 'Redaman Tinggi (' . number_format($rxNum, 2) . ' dBm)';
                     $lossCategory = 'weak_rx';
                 } else {
@@ -394,7 +396,7 @@ function fetchHsgqOnus(array $olt): array
 
         if ($isUp) {
             $status = 'Online';
-            if ($rxNum !== null && $rxNum < -27.0) {
+            if ($rxNum !== null && $rxNum < -26.0) {
                 $lossReason = 'Redaman Tinggi (' . number_format($rxNum, 2) . ' dBm)';
                 $lossCategory = 'weak_rx';
             } else {
@@ -536,4 +538,123 @@ function syncOltDevices(PDO $pdo, ?int $oltId = null): array
     }
 
     return $summary;
+}
+
+
+function normalizeMacClean(?string $mac): string
+{
+    $clean = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', (string)$mac));
+    return strlen($clean) === 12 ? $clean : '';
+}
+
+function autoMatchOnuCustomers(PDO $pdo): array
+{
+    ensureOltTables($pdo);
+    $customers = $pdo->query("SELECT id, id_pelanggan, nama_lengkap, serial_number, genieacs_device_id FROM pelanggan")->fetchAll(PDO::FETCH_ASSOC);
+    $custByIdPel = [];
+    $custByMac = [];
+
+    foreach ($customers as $c) {
+        $idPel = strtolower(trim((string)($c['id_pelanggan'] ?? '')));
+        if ($idPel !== '') $custByIdPel[$idPel] = $c;
+        foreach ([$c['serial_number'] ?? '', $c['genieacs_device_id'] ?? ''] as $field) {
+            if (preg_match('/([0-9A-Fa-f]{2}[:\-]?){5}[0-9A-Fa-f]{2}/', (string)$field, $mm)) {
+                $mc = normalizeMacClean($mm[0]);
+                if ($mc !== '') $custByMac[$mc] = $c;
+            }
+        }
+    }
+
+    $macToUser = [];
+
+    if (file_exists(__DIR__ . '/genieacs_functions.php')) {
+        try {
+            require_once __DIR__ . '/genieacs_functions.php';
+            if (function_exists('getGenieACSDevices')) {
+                $gRes = getGenieACSDevices(1000);
+                $devices = $gRes['devices'] ?? $gRes['data'] ?? (is_array($gRes) ? $gRes : []);
+                foreach ((array)$devices as $dev) {
+                    if (!is_array($dev)) continue;
+                    $devId = (string)($dev['_id'] ?? '');
+                    $pppoeUser = strtolower(trim((string)(
+                        $dev['InternetGatewayDevice']['LANDevice']['1']['LANHostConfigManagement']['PPPoE']['Username']['_value']
+                        ?? $dev['InternetGatewayDevice']['LANDevice']['1']['LANHostConfigManagement']['Username']['_value']
+                        ?? $dev['VirtualParameters']['pppoeUsername']['_value'] ?? ''
+                    )));
+                    if ($pppoeUser !== '' && preg_match('/([0-9A-Fa-f]{12})/', str_replace([':', '-'], '', $devId), $dm)) {
+                        $macToUser[strtoupper($dm[1])] = ['username' => $pppoeUser, 'source' => 'GenieACS'];
+                    }
+                }
+            }
+        } catch (Throwable $e) {}
+    }
+
+    if (file_exists(__DIR__ . '/routeros_api.class.php')) {
+        try {
+            require_once __DIR__ . '/routeros_api.class.php';
+            foreach ($pdo->query("SELECT * FROM routers WHERE is_active = 1")->fetchAll(PDO::FETCH_ASSOC) as $rt) {
+                $api = new RouterosAPI();
+                $api->debug = false;
+                $api->timeout = 3;
+                $api->attempts = 1;
+                if ($api->connect($rt['ip_address'], $rt['username'], $rt['password'], (int)($rt['port'] ?: 8728))) {
+                    foreach ((array)$api->comm('/ppp/active/print') as $act) {
+                        $uName = strtolower(trim((string)($act['name'] ?? '')));
+                        $caller = normalizeMacClean($act['caller-id'] ?? '');
+                        if ($uName !== '' && $caller !== '') {
+                            $macToUser[$caller] = ['username' => $uName, 'source' => 'Mikrotik PPPoE'];
+                        }
+                    }
+                    $api->disconnect();
+                }
+            }
+        } catch (Throwable $e) {}
+    }
+
+    $onus = $pdo->query("SELECT mac_address FROM olt_onus WHERE mac_address != ''")->fetchAll(PDO::FETCH_COLUMN);
+    $manualSet = array_flip($pdo->query("SELECT mac_clean FROM olt_onu_aliases WHERE match_source = 'manual'")->fetchAll(PDO::FETCH_COLUMN));
+    $upsert = $pdo->prepare("INSERT INTO olt_onu_aliases (mac_clean, pelanggan_id, id_pelanggan, custom_name, match_source, updated_at) VALUES (?, ?, ?, ?, ?, NOW()) ON DUPLICATE KEY UPDATE pelanggan_id=VALUES(pelanggan_id), id_pelanggan=VALUES(id_pelanggan), custom_name=VALUES(custom_name), match_source=VALUES(match_source), updated_at=NOW()");
+
+    $matched = 0;
+    foreach ($onus as $rawMac) {
+        $mc = normalizeMacClean($rawMac);
+        if ($mc === '' || isset($manualSet[$mc])) continue;
+        if (isset($custByMac[$mc])) {
+            $c = $custByMac[$mc];
+            $upsert->execute([$mc, $c['id'], $c['id_pelanggan'], $c['nama_lengkap'], 'DB Pelanggan']);
+            $matched++;
+        } elseif (isset($macToUser[$mc])) {
+            $uKey = $macToUser[$mc]['username'];
+            if (isset($custByIdPel[$uKey])) {
+                $c = $custByIdPel[$uKey];
+                $upsert->execute([$mc, $c['id'], $c['id_pelanggan'], $c['nama_lengkap'], $macToUser[$mc]['source']]);
+            } else {
+                $upsert->execute([$mc, null, $uKey, strtoupper($uKey), $macToUser[$mc]['source']]);
+            }
+            $matched++;
+        }
+    }
+    // Tahap tambahan: cocokkan nama ONU (misal SUMINEM_SDD) ke nama_lengkap pelanggan
+    $allRows = $pdo->query("SELECT mac_address, onu_name FROM olt_onus WHERE mac_address != ''")->fetchAll(PDO::FETCH_ASSOC);
+    $alreadyMapped = array_flip($pdo->query("SELECT mac_clean FROM olt_onu_aliases")->fetchAll(PDO::FETCH_COLUMN));
+    foreach ($allRows as $r) {
+        $mc = normalizeMacClean($r['mac_address']);
+        if ($mc === '' || isset($alreadyMapped[$mc])) continue;
+        $rawName = trim((string)$r['onu_name']);
+        if ($rawName === '' || strtoupper($rawName) === 'NA' || str_starts_with($rawName, 'ONU-')) continue;
+        $cleanOlt = strtolower(trim(preg_replace('/[^a-zA-Z0-9]+/', ' ', $rawName)));
+        $firstWord = explode(' ', $cleanOlt)[0] ?? '';
+        if (strlen($firstWord) < 4) continue;
+        foreach ($customers as $cust) {
+            $cleanCust = strtolower(trim(preg_replace('/[^a-zA-Z0-9]+/', ' ', (string)$cust['nama_lengkap'])));
+            if ($cleanCust !== '' && (str_contains($cleanCust, $cleanOlt) || str_contains($cleanOlt, $cleanCust))) {
+                $upsert->execute([$mc, $cust['id'], $cust['id_pelanggan'], $cust['nama_lengkap'], 'Nama OLT']);
+                $alreadyMapped[$mc] = true;
+                $matched++;
+                break;
+            }
+        }
+    }
+
+    return ['matched' => $matched, 'total_onus' => count($onus)];
 }

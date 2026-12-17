@@ -111,10 +111,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->prepare("DELETE FROM olts WHERE id = ?")->execute([$id]);
             $flashMsg = "Data OLT berhasil dihapus.";
         }
+    } elseif ($action === 'auto_match' && $canSyncOlt) {
+        $mRes = autoMatchOnuCustomers($pdo);
+        $flashMsg = "Auto-Match selesai: <strong>{$mRes['matched']}</strong> dari {$mRes['total_onus']} ONU berhasil dicocokkan dengan data Pelanggan.";
     } elseif ($action === 'sync_all' && $canSyncOlt) {
         $targetOlt = !empty($_POST['olt_id']) ? (int)$_POST['olt_id'] : null;
         $res = syncOltDevices($pdo, $targetOlt);
-        $flashMsg = "Sinkronisasi selesai: " . implode(' | ', array_map('htmlspecialchars', $res['details']));
+        $mRes = autoMatchOnuCustomers($pdo);
+        $flashMsg = "Sinkronisasi selesai: " . implode(' | ', array_map('htmlspecialchars', $res['details'])) . " | Auto-Match: <strong>{$mRes['matched']}</strong> ONU";
         $flashType = $res['failed'] > 0 && $res['success'] === 0 ? 'danger' : ($res['failed'] > 0 ? 'warning' : 'success');
     }
 }
@@ -153,9 +157,10 @@ if ($filterCat === 'online') {
 }
 
 $sqlOnus = "
-    SELECT u.*, o.name AS olt_name, o.brand AS olt_brand
+    SELECT u.*, o.name AS olt_name, o.brand AS olt_brand, a.custom_name AS alias_name, a.id_pelanggan AS alias_id_pel
     FROM olt_onus u
     JOIN olts o ON u.olt_id = o.id
+    LEFT JOIN olt_onu_aliases a ON REPLACE(UPPER(u.mac_address), ':', '') = a.mac_clean
     WHERE " . implode(' AND ', $where) . "
     ORDER BY u.olt_id ASC, u.pon_port ASC, u.onu_id ASC
 ";
@@ -188,6 +193,7 @@ include __DIR__ . '/../../includes/header.php';
         </div>
         <div class="d-flex flex-wrap gap-2">
             <?php if ($canSyncOlt): ?>
+                <form method="POST" class="d-inline"><input type="hidden" name="action" value="auto_match"><button type="submit" class="btn btn-outline-primary btn-sm fw-semibold"><i class="fas fa-user-check me-1"></i> Auto-Match Pelanggan</button></form>
                 <form method="POST" class="d-inline">
                     <input type="hidden" name="action" value="sync_all">
                     <?php if ($filterOlt > 0): ?>
@@ -310,7 +316,7 @@ include __DIR__ . '/../../includes/header.php';
             <a href="?olt_id=<?= $filterOlt ?>&cat=weak_rx" class="text-decoration-none">
                 <div class="card border-0 shadow-sm text-white" style="background:linear-gradient(135deg,#8b5cf6,#6d28d9);">
                     <div class="card-body p-3">
-                        <div class="small opacity-75">Redaman Lemah (&lt;-27)</div>
+                        <div class="small opacity-75">Redaman Lemah (&lt;-26)</div>
                         <div class="fs-4 fw-bold"><?= (int)($stats['weak_rx_onu'] ?? 0) ?></div>
                     </div>
                 </div>
@@ -347,7 +353,7 @@ include __DIR__ . '/../../includes/header.php';
                         <option value="offline" <?= $filterCat === 'offline' ? 'selected' : '' ?>>Semua Offline (Down)</option>
                         <option value="power_down" <?= $filterCat === 'power_down' ? 'selected' : '' ?>>Power Down / Dying Gasp</option>
                         <option value="los" <?= $filterCat === 'los' ? 'selected' : '' ?>>LOS / Putus Kabel</option>
-                        <option value="weak_rx" <?= $filterCat === 'weak_rx' ? 'selected' : '' ?>>Redaman Tinggi (&lt; -27 dBm)</option>
+                        <option value="weak_rx" <?= $filterCat === 'weak_rx' ? 'selected' : '' ?>>Redaman Tinggi (&lt; -26 dBm)</option>
                     </select>
                 </div>
                 <div class="col-md-3">
@@ -398,7 +404,7 @@ include __DIR__ . '/../../includes/header.php';
                             $rxVal = $u['rx_numeric'];
                             $rxBadge = 'bg-secondary';
                             if ($u['status'] === 'Online' && $rxVal !== null) {
-                                if ($rxVal < -27.0) $rxBadge = 'bg-danger';
+                                if ($rxVal < -26.0) $rxBadge = 'bg-danger';
                                 elseif ($rxVal < -24.5) $rxBadge = 'bg-warning text-dark';
                                 else $rxBadge = 'bg-success';
                             }
@@ -409,10 +415,10 @@ include __DIR__ . '/../../includes/header.php';
                             elseif ($u['loss_category'] === 'weak_rx') $lossBadge = 'badge bg-info text-dark';
                             elseif ($u['loss_category'] === 'online') $lossBadge = 'text-success fw-semibold';
                             ?>
-                            <tr class="onu-row" data-search="<?= strtolower(htmlspecialchars($u['olt_name'] . ' ' . $u['pon_onu_key'] . ' ' . $u['onu_name'] . ' ' . $u['mac_address'] . ' ' . $u['loss_reason'])) ?>">
+                            <tr class="onu-row" data-search="<?= strtolower(htmlspecialchars($u['olt_name'] . ' ' . $u['pon_onu_key'] . ' ' . $u['onu_name'] . ' ' . ($u['alias_name'] ?? '') . ' ' . ($u['alias_id_pel'] ?? '') . ' ' . $u['mac_address'] . ' ' . $u['loss_reason'])) ?>">
                                 <td class="text-nowrap fw-semibold"><?= htmlspecialchars($u['olt_name']) ?></td>
                                 <td class="text-nowrap"><code><?= htmlspecialchars($u['pon_onu_key']) ?></code></td>
-                                <td class="fw-bold text-dark"><?= htmlspecialchars($u['onu_name']) ?></td>
+                                <td><span class="fw-bold text-dark"><?= htmlspecialchars(!empty($u['alias_name']) ? $u['alias_name'] : $u['onu_name']) ?></span><?php if (!empty($u['alias_id_pel'])): ?> <span class="badge bg-info text-dark" style="font-size:0.68rem;"><?= htmlspecialchars($u['alias_id_pel']) ?></span><?php endif; ?><?php if (!empty($u['alias_name']) && strcasecmp($u['alias_name'], $u['onu_name']) !== 0 && $u['onu_name'] !== 'NA' && !str_starts_with($u['onu_name'], 'ONU-')): ?><div class="text-muted" style="font-size:0.7rem;">OLT: <?= htmlspecialchars($u['onu_name']) ?></div><?php endif; ?></td>
                                 <td class="text-nowrap font-monospace" style="font-size:0.78rem;"><?= htmlspecialchars($u['mac_address']) ?></td>
                                 <td class="text-center text-nowrap">
                                     <?php if ($u['status'] === 'Online'): ?>
