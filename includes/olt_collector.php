@@ -50,9 +50,18 @@ function ensureOltTables(PDO $pdo): void
     ");
 }
 
+function oltEncodePassword(string $plain): string
+{
+    if ($plain === '') return '';
+    return 'b64:' . base64_encode($plain);
+}
+
 function oltDecodePassword(?string $enc): string
 {
     if (empty($enc)) return '';
+    if (str_starts_with($enc, 'b64:')) {
+        return (string)base64_decode(substr($enc, 4));
+    }
     if (function_exists('decryptSetting')) {
         $dec = decryptSetting($enc);
         if ($dec !== '' && $dec !== false) return (string)$dec;
@@ -60,13 +69,28 @@ function oltDecodePassword(?string $enc): string
     return (string)$enc;
 }
 
-function oltEncodePassword(string $plain): string
+function httpGetBasicAuth(string $url, string $user, string $pass, int $timeout = 12): array
 {
-    if ($plain === '') return '';
-    if (function_exists('encryptSetting')) {
-        return (string)encryptSetting($plain);
-    }
-    return $plain;
+    $ch = curl_init();
+    curl_setopt_array($ch, [
+        CURLOPT_URL => $url,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_TIMEOUT => $timeout,
+        CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
+        CURLOPT_USERPWD => "{$user}:{$pass}",
+    ]);
+    $body = curl_exec($ch);
+    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlErr = curl_error($ch);
+    curl_close($ch);
+
+    return [
+        'ok' => ($body !== false && $httpCode === 200),
+        'code' => $httpCode,
+        'error' => $curlErr,
+        'body' => (string)$body,
+    ];
 }
 
 function fetchHiosoOnus(array $olt): array
@@ -75,119 +99,194 @@ function fetchHiosoOnus(array $olt): array
     $port = (int)($olt['http_port'] ?: 80);
     $user = (string)($olt['username'] ?? '');
     $pass = oltDecodePassword($olt['password_enc'] ?? '');
+    $baseUrl = "http://{$ip}" . ($port !== 80 ? ":{$port}" : "");
 
-    $url = "http://{$ip}" . ($port !== 80 ? ":{$port}" : "") . "/onuAllPonOnuList.asp";
+    // Mode 1: Firmware dengan halaman gabungan onuAllPonOnuList.asp (onutable 22 kolom)
+    $resAll = httpGetBasicAuth("{$baseUrl}/onuAllPonOnuList.asp", $user, $pass);
 
-    $ch = curl_init();
-    curl_setopt_array($ch, [
-        CURLOPT_URL => $url,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_CONNECTTIMEOUT => 5,
-        CURLOPT_TIMEOUT => 15,
-        CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
-        CURLOPT_USERPWD => "{$user}:{$pass}",
-    ]);
-    $html = curl_exec($ch);
-    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $curlErr = curl_error($ch);
-    curl_close($ch);
+    if ($resAll['code'] === 401) {
+        return ['ok' => false, 'error' => 'Login Web OLT ditolak (401 Unauthorized) - cek username/password', 'onus' => []];
+    }
 
-    if ($html === false || $httpCode !== 200) {
-        $reason = $httpCode === 401 ? 'Login Web OLT ditolak (401 Unauthorized)' : ($curlErr ?: "HTTP Error {$httpCode}");
+    if ($resAll['ok'] && preg_match('/var\s+onutable\s*=\s*new\s+Array\s*\((.*?)\)\s*;/s', $resAll['body'], $m)) {
+        preg_match_all("/'([^']*)'/", $m[1], $tokens);
+        $items = $tokens[1] ?? [];
+        $totalRows = intdiv(count($items), 22);
+
+        $offReasonMap = [
+            0 => 'Other / Unknown',
+            1 => 'LOS / Timeout',
+            2 => 'ONU-init',
+            3 => 'OLT-init',
+            4 => 'Reject (BlackList)',
+            5 => 'Reject (WhiteList)',
+        ];
+
+        $onus = [];
+        for ($i = 0; $i < $totalRows; $i++) {
+            $base = $i * 22;
+            $ponOnu = trim($items[$base] ?? '');
+            if ($ponOnu === '') continue;
+
+            $parts = explode(':', $ponOnu);
+            $ponPort = $parts[0] ?? '0/1';
+            $onuId = (int)($parts[1] ?? ($i + 1));
+
+            $name = trim($items[$base + 1] ?? '');
+            if ($name === '' || strtoupper($name) === 'NA') $name = "ONU-{$ponOnu}";
+            $mac = strtoupper(trim($items[$base + 2] ?? ''));
+            $rawStatus = trim($items[$base + 3] ?? 'Down');
+            $rtt = (float)($items[$base + 10] ?? 0);
+            $temp = trim($items[$base + 11] ?? '--');
+            $txPower = trim($items[$base + 14] ?? '--');
+            $rxPower = trim($items[$base + 15] ?? '--');
+            $onlineTime = trim($items[$base + 16] ?? '');
+            $offlineTime = trim($items[$base + 17] ?? '');
+            $offCode = (int)($items[$base + 18] ?? 0);
+            $uptimeSec = (int)($items[$base + 19] ?? 0);
+            $dyingGasp = (int)($items[$base + 21] ?? 0);
+
+            $dist = ($rtt * 1.6393 - 157);
+            $distanceM = $dist > 157 ? (int)round($dist - 157) : 1;
+            $rxNum = is_numeric($rxPower) ? (float)$rxPower : null;
+
+            if (strcasecmp($rawStatus, 'Up') === 0) {
+                $status = 'Online';
+                if ($rxNum !== null && $rxNum < -27.0) {
+                    $lossReason = 'Redaman Tinggi (' . number_format($rxNum, 2) . ' dBm)';
+                    $lossCategory = 'weak_rx';
+                } else {
+                    $lossReason = 'Normal';
+                    $lossCategory = 'online';
+                }
+            } elseif (strcasecmp($rawStatus, 'LoopDetected') === 0) {
+                $status = 'LoopDetected';
+                $lossReason = 'Loop Detected';
+                $lossCategory = 'los';
+            } else {
+                $status = 'Offline';
+                if ($dyingGasp === 1) {
+                    $lossReason = 'Power Down (Dying Gasp)';
+                    $lossCategory = 'power_down';
+                } else {
+                    $reasonText = $offReasonMap[$offCode] ?? ('Code ' . $offCode);
+                    $lossReason = $offCode === 1 ? 'LOS / Wire Down (Timeout)' : $reasonText;
+                    $lossCategory = 'los';
+                }
+            }
+
+            $onus[] = [
+                'pon_port' => $ponPort,
+                'onu_id' => $onuId,
+                'pon_onu_key' => $ponOnu,
+                'onu_name' => $name,
+                'mac_address' => $mac,
+                'status' => $status,
+                'rx_power' => $rxPower !== '' ? $rxPower : '--',
+                'rx_numeric' => $rxNum,
+                'tx_power' => $txPower !== '' ? $txPower : '--',
+                'temperature' => $temp !== '' ? $temp : '--',
+                'distance_m' => $distanceM,
+                'loss_reason' => $lossReason,
+                'loss_category' => $lossCategory,
+                'last_online_time' => $onlineTime,
+                'last_offline_time' => $offlineTime,
+                'uptime_seconds' => $uptimeSec,
+            ];
+        }
+
+        return ['ok' => true, 'error' => null, 'onus' => $onus];
+    }
+
+    // Mode 2: Firmware Hioso 2-PON / klasik (onuConfigPonList.asp -> onuConfigOnuList.asp?oltponno=0/1/x)
+    $resPonList = httpGetBasicAuth("{$baseUrl}/onuConfigPonList.asp", $user, $pass);
+    if (!$resPonList['ok']) {
+        $reason = $resPonList['code'] === 401
+            ? 'Login Web OLT ditolak (401 Unauthorized)'
+            : ($resPonList['error'] ?: "HTTP Error {$resPonList['code']}");
         return ['ok' => false, 'error' => $reason, 'onus' => []];
     }
 
-    if (!preg_match('/var\s+onutable\s*=\s*new\s+Array\s*\((.*?)\)\s*;/s', $html, $m)) {
-        return ['ok' => false, 'error' => 'Format data onutable tidak ditemukan pada halaman OLT Hioso', 'onus' => []];
+    if (!preg_match('/var\s+ponListTable\s*=\s*new\s+Array\s*\((.*?)\)\s*;/s', $resPonList['body'], $pm)) {
+        return ['ok' => false, 'error' => 'Format ponListTable tidak dikenali pada OLT Hioso', 'onus' => []];
     }
 
-    preg_match_all("/'([^']*)'/", $m[1], $tokens);
-    $items = $tokens[1] ?? [];
-    $totalRows = intdiv(count($items), 22);
-
-    $offReasonMap = [
-        0 => 'Other / Unknown',
-        1 => 'LOS / Timeout',
-        2 => 'ONU-init',
-        3 => 'OLT-init',
-        4 => 'Reject (BlackList)',
-        5 => 'Reject (WhiteList)',
-    ];
+    preg_match_all("/'([^']*)'/", $pm[1], $ponTokens);
+    $ponItems = $ponTokens[1] ?? [];
+    $ponPorts = [];
+    for ($p = 0; $p < count($ponItems); $p += 2) {
+        $pName = trim($ponItems[$p] ?? '');
+        if ($pName !== '' && str_contains($pName, '/')) {
+            $ponPorts[] = $pName;
+        }
+    }
 
     $onus = [];
-    for ($i = 0; $i < $totalRows; $i++) {
-        $base = $i * 22;
-        $ponOnu = trim($items[$base] ?? '');
-        if ($ponOnu === '') continue;
+    foreach ($ponPorts as $pName) {
+        $resOnuPon = httpGetBasicAuth("{$baseUrl}/onuConfigOnuList.asp?oltponno=" . urlencode($pName), $user, $pass);
+        if (!$resOnuPon['ok']) continue;
+        if (!preg_match('/var\s+ponOnuTable\s*=\s*new\s+Array\s*\((.*?)\)\s*;/s', $resOnuPon['body'], $om)) continue;
 
-        $parts = explode(':', $ponOnu);
-        $ponPort = $parts[0] ?? '0/1';
-        $onuId = (int)($parts[1] ?? ($i + 1));
+        preg_match_all("/'([^']*)'/", $om[1], $oTokens);
+        $oItems = $oTokens[1] ?? [];
+        $rowsCount = intdiv(count($oItems), 13);
 
-        $name = trim($items[$base + 1] ?? '');
-        if ($name === '' || strtoupper($name) === 'NA') {
-            $name = "ONU-{$ponOnu}";
-        }
-        $mac = strtoupper(trim($items[$base + 2] ?? ''));
-        $rawStatus = trim($items[$base + 3] ?? 'Down');
-        $rtt = (float)($items[$base + 10] ?? 0);
-        $temp = trim($items[$base + 11] ?? '--');
-        $txPower = trim($items[$base + 14] ?? '--');
-        $rxPower = trim($items[$base + 15] ?? '--');
-        $onlineTime = trim($items[$base + 16] ?? '');
-        $offlineTime = trim($items[$base + 17] ?? '');
-        $offCode = (int)($items[$base + 18] ?? 0);
-        $uptimeSec = (int)($items[$base + 19] ?? 0);
-        $dyingGasp = (int)($items[$base + 21] ?? 0);
+        for ($i = 0; $i < $rowsCount; $i++) {
+            $b = $i * 13;
+            $ponOnu = trim($oItems[$b] ?? '');
+            if ($ponOnu === '') continue;
 
-        $dist = ($rtt * 1.6393 - 157);
-        $distanceM = $dist > 157 ? (int)round($dist - 157) : 1;
+            $parts = explode(':', $ponOnu);
+            $ponPort = $parts[0] ?? $pName;
+            $onuId = (int)($parts[1] ?? ($i + 1));
 
-        $rxNum = is_numeric($rxPower) ? (float)$rxPower : null;
+            $name = trim($oItems[$b + 1] ?? '');
+            if ($name === '' || strtoupper($name) === 'NA') $name = "ONU-{$ponOnu}";
+            $mac = strtoupper(trim($oItems[$b + 2] ?? ''));
+            $rawStatus = trim($oItems[$b + 3] ?? 'Down');
+            $temp = trim($oItems[$b + 7] ?? '--');
+            $txPower = trim($oItems[$b + 10] ?? '--');
+            $rxPower = trim($oItems[$b + 11] ?? '--');
+            $rtt = (float)($oItems[$b + 12] ?? 0);
 
-        if (strcasecmp($rawStatus, 'Up') === 0) {
-            $status = 'Online';
-            if ($rxNum !== null && $rxNum < -27.0) {
-                $lossReason = 'Redaman Tinggi (' . number_format($rxNum, 2) . ' dBm)';
-                $lossCategory = 'weak_rx';
+            $dist = ($rtt * 1.6393 - 157);
+            $distanceM = $dist > 157 ? (int)round($dist - 157) : 1;
+            $rxNum = is_numeric($rxPower) ? (float)$rxPower : null;
+
+            if (strcasecmp($rawStatus, 'Up') === 0) {
+                $status = 'Online';
+                if ($rxNum !== null && $rxNum < -27.0) {
+                    $lossReason = 'Redaman Tinggi (' . number_format($rxNum, 2) . ' dBm)';
+                    $lossCategory = 'weak_rx';
+                } else {
+                    $lossReason = 'Normal';
+                    $lossCategory = 'online';
+                }
             } else {
-                $lossReason = 'Normal';
-                $lossCategory = 'online';
-            }
-        } elseif (strcasecmp($rawStatus, 'LoopDetected') === 0) {
-            $status = 'LoopDetected';
-            $lossReason = 'Loop Detected';
-            $lossCategory = 'los';
-        } else {
-            $status = 'Offline';
-            if ($dyingGasp === 1) {
-                $lossReason = 'Power Down (Dying Gasp)';
-                $lossCategory = 'power_down';
-            } else {
-                $reasonText = $offReasonMap[$offCode] ?? ('Code ' . $offCode);
-                $lossReason = $offCode === 1 ? 'LOS / Wire Down (Timeout)' : $reasonText;
+                $status = 'Offline';
+                $lossReason = 'Offline / Down';
                 $lossCategory = 'los';
             }
-        }
 
-        $onus[] = [
-            'pon_port' => $ponPort,
-            'onu_id' => $onuId,
-            'pon_onu_key' => $ponOnu,
-            'onu_name' => $name,
-            'mac_address' => $mac,
-            'status' => $status,
-            'rx_power' => $rxPower !== '' ? $rxPower : '--',
-            'rx_numeric' => $rxNum,
-            'tx_power' => $txPower !== '' ? $txPower : '--',
-            'temperature' => $temp !== '' ? $temp : '--',
-            'distance_m' => $distanceM,
-            'loss_reason' => $lossReason,
-            'loss_category' => $lossCategory,
-            'last_online_time' => $onlineTime,
-            'last_offline_time' => $offlineTime,
-            'uptime_seconds' => $uptimeSec,
-        ];
+            $onus[] = [
+                'pon_port' => $ponPort,
+                'onu_id' => $onuId,
+                'pon_onu_key' => $ponOnu,
+                'onu_name' => $name,
+                'mac_address' => $mac,
+                'status' => $status,
+                'rx_power' => $rxPower !== '' ? $rxPower : '--',
+                'rx_numeric' => $rxNum,
+                'tx_power' => $txPower !== '' ? $txPower : '--',
+                'temperature' => $temp !== '' ? $temp : '--',
+                'distance_m' => $distanceM,
+                'loss_reason' => $lossReason,
+                'loss_category' => $lossCategory,
+                'last_online_time' => '',
+                'last_offline_time' => '',
+                'uptime_seconds' => 0,
+            ];
+        }
     }
 
     return ['ok' => true, 'error' => null, 'onus' => $onus];
