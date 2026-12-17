@@ -1135,3 +1135,176 @@ function syncOltDevices(PDO $pdo, ?int $oltId = null): array
 
     return $summary;
 }
+
+
+function rebootOnuOnOlt(PDO $pdo, int $oltOnuRowId): array
+{
+    ensureOltTables($pdo);
+    $stmt = $pdo->prepare("
+        SELECT u.*, o.name AS olt_name, o.brand, o.ip_address, o.http_port, o.username, o.password_enc
+        FROM olt_onus u
+        JOIN olts o ON u.olt_id = o.id
+        WHERE u.id = ?
+    ");
+    $stmt->execute([$oltOnuRowId]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    if (!$row) {
+        return ['ok' => false, 'message' => 'Data ONU tidak ditemukan di database.'];
+    }
+    if (strcasecmp((string)$row['status'], 'Online') !== 0) {
+        return ['ok' => false, 'message' => 'ONT sedang Offline, tidak dapat di-reboot dari OLT.'];
+    }
+
+    $ip = trim((string)$row['ip_address']);
+    $port = (int)($row['http_port'] ?: 80);
+    $user = (string)($row['username'] ?? 'admin');
+    $pass = oltDecodePassword($row['password_enc'] ?? '');
+    $baseUrl = "http://{$ip}" . ($port !== 80 ? ":{$port}" : "");
+    $ponPort = (string)$row['pon_port'];
+    $ponOnuKey = (string)$row['pon_onu_key'];
+
+    if ($row['brand'] === 'hioso') {
+        // 1. Inisialisasi konteks halaman onuConfig.asp di OLT Hioso
+        httpGetBasicAuth(
+            "{$baseUrl}/onuConfig.asp?oltponno=" . urlencode($ponPort) . "&onuno=" . urlencode($ponOnuKey),
+            $user,
+            $pass,
+            10
+        );
+
+        // 2. Kirim POST /goform/setOnu dengan onuOperation=rebootOp
+        $origName = (string)$row['onu_name'];
+        if (str_starts_with($origName, 'ONU-')) {
+            $origName = 'NA';
+        }
+        $postFields = http_build_query([
+            'onuId' => $ponOnuKey,
+            'onuName' => $origName,
+            'onuOperation' => 'rebootOp',
+        ]);
+
+        $ch = curl_init();
+        curl_setopt_array($ch, [
+            CURLOPT_URL => "{$baseUrl}/goform/setOnu",
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => $postFields,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT => 12,
+            CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
+            CURLOPT_USERPWD => "{$user}:{$pass}",
+            CURLOPT_HTTPHEADER => ['Connection: close'],
+            CURLOPT_FORBID_REUSE => true,
+            CURLOPT_FRESH_CONNECT => true,
+        ]);
+        $resp = curl_exec($ch);
+        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+
+        if ($resp === false || ($httpCode !== 200 && $httpCode !== 302)) {
+            return ['ok' => false, 'message' => 'Gagal mengirim perintah reboot ke OLT Hioso: ' . ($err ?: "HTTP {$httpCode}")];
+        }
+
+        return [
+            'ok' => true,
+            'message' => "Perintah <strong>Reboot ONT</strong> berhasil dikirim ke <strong>" . htmlspecialchars($ponOnuKey) . "</strong> di <strong>" . htmlspecialchars($row['olt_name']) . "</strong>. ONT akan restart dalam beberapa detik."
+        ];
+    } elseif ($row['brand'] === 'hsgq') {
+        $tryLogin = function (string $keyHash) use ($baseUrl, $user): array {
+            $payload = json_encode([
+                'method' => 'set',
+                'param' => ['name' => $user, 'key' => $keyHash, 'captcha_v' => '', 'captcha_f' => ''],
+            ]);
+            $ch = curl_init();
+            curl_setopt_array($ch, [
+                CURLOPT_URL => "{$baseUrl}/userlogin?form=login",
+                CURLOPT_POST => true,
+                CURLOPT_POSTFIELDS => $payload,
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_HEADER => true,
+                CURLOPT_CONNECTTIMEOUT => 5,
+                CURLOPT_TIMEOUT => 12,
+                CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Connection: close'],
+                CURLOPT_FORBID_REUSE => true,
+                CURLOPT_FRESH_CONNECT => true,
+            ]);
+            $resp = curl_exec($ch);
+            $hSize = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
+            $cErr = curl_error($ch);
+            curl_close($ch);
+
+            if ($resp === false) return ['ok' => false, 'code' => 0, 'msg' => $cErr ?: 'Timeout'];
+            $rawH = substr((string)$resp, 0, $hSize);
+            $rawB = substr((string)$resp, $hSize);
+            $j = json_decode($rawB, true);
+            $tok = '';
+            if (preg_match('/X-Token:\s*([^\r\n]+)/i', $rawH, $tm)) $tok = trim($tm[1]);
+            if ((int)($j['code'] ?? 0) === 1 && $tok !== '') return ['ok' => true, 'token' => $tok];
+            return ['ok' => false, 'code' => (int)($j['code'] ?? 0), 'msg' => trim((string)($j['message'] ?? 'Login gagal'))];
+        };
+
+        $lRes = $tryLogin(md5("{$user}:{$pass}"));
+        if (!$lRes['ok'] && ($lRes['code'] ?? 0) === 4027) $lRes = $tryLogin(md5($pass));
+        if (!$lRes['ok'] && ($lRes['code'] ?? 0) === 4028) {
+            sleep(3);
+            $lRes = $tryLogin(md5("{$user}:{$pass}"));
+        }
+        if (!$lRes['ok']) {
+            return ['ok' => false, 'message' => 'Login ke OLT HSGQ gagal: ' . ($lRes['msg'] ?? 'Unknown')];
+        }
+
+        $token = $lRes['token'];
+        $headers = ['Content-Type: application/json', 'X-Token: ' . $token, 'Connection: close'];
+        $portNum = (int)preg_replace('/^0\//', '', $ponPort);
+        $onuNum = (int)$row['onu_id'];
+
+        $rebootPayload = json_encode([
+            'method' => 'reboot',
+            'param' => [
+                'port_id' => $portNum,
+                'onu_id' => [$onuNum],
+            ],
+        ]);
+
+        $ch2 = curl_init();
+        curl_setopt_array($ch2, [
+            CURLOPT_URL => "{$baseUrl}/onu_allow_list?form=batch",
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => $rebootPayload,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 12,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_FORBID_REUSE => true,
+            CURLOPT_FRESH_CONNECT => true,
+        ]);
+        $rResp = curl_exec($ch2);
+        curl_close($ch2);
+
+        $ch3 = curl_init();
+        curl_setopt_array($ch3, [
+            CURLOPT_URL => "{$baseUrl}/userlogout",
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 5,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_FORBID_REUSE => true,
+            CURLOPT_FRESH_CONNECT => true,
+        ]);
+        curl_exec($ch3);
+        curl_close($ch3);
+
+        $rJson = json_decode((string)$rResp, true);
+        if (!is_array($rJson) || (int)($rJson['code'] ?? 0) !== 1) {
+            $errMsg = is_array($rJson) ? trim((string)($rJson['message'] ?? 'Error')) : 'Respon tidak valid';
+            return ['ok' => false, 'message' => 'Gagal reboot ONT di OLT HSGQ: ' . $errMsg];
+        }
+
+        return [
+            'ok' => true,
+            'message' => "Perintah <strong>Reboot ONT</strong> berhasil dikirim ke <strong>" . htmlspecialchars($ponOnuKey) . "</strong> di <strong>" . htmlspecialchars($row['olt_name']) . "</strong>."
+        ];
+    }
+
+    return ['ok' => false, 'message' => 'Tipe OLT tidak didukung untuk reboot ONT.'];
+}

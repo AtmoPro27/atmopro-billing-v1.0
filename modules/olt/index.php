@@ -111,6 +111,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->prepare("DELETE FROM olts WHERE id = ?")->execute([$id]);
             $flashMsg = "Data OLT berhasil dihapus.";
         }
+    } elseif ($action === 'reboot_onu' && $canSyncOlt) {
+        $onuRowId = (int)($_POST['onu_row_id'] ?? 0);
+        if ($onuRowId > 0) {
+            $rbRes = rebootOnuOnOlt($pdo, $onuRowId);
+            $flashMsg = $rbRes['message'];
+            $flashType = $rbRes['ok'] ? 'success' : 'danger';
+        }
     } elseif ($action === 'delete_onu' && $canSyncOlt) {
         $onuRowId = (int)($_POST['onu_row_id'] ?? 0);
         if ($onuRowId > 0) {
@@ -506,7 +513,16 @@ include __DIR__ . '/../../includes/header.php';
                                                 <i class="fas fa-trash-alt" style="font-size:0.75rem;"></i>
                                             </button>
                                         <?php else: ?>
-                                            <span class="text-muted" style="font-size:0.72rem;" title="ONT aktif Online tidak bisa dihapus">-</span>
+                                            <button type="button" class="btn btn-outline-warning btn-sm py-0 px-2 text-dark"
+                                                    onclick='confirmRebootOnu(<?= json_encode([
+                                                        "id" => $u["id"],
+                                                        "olt" => $u["olt_name"],
+                                                        "pon" => $u["pon_onu_key"],
+                                                        "name" => $shownName,
+                                                        "mac" => $u["mac_address"],
+                                                    ]) ?>)' title="Reboot ONT ini">
+                                                <i class="fas fa-redo-alt" style="font-size:0.75rem;"></i>
+                                            </button>
                                         <?php endif; ?>
                                     </td>
                                 <?php endif; ?>
@@ -846,6 +862,24 @@ function openAliasModal(d) {
 }
 </script>
 <?php if ($canSyncOlt): ?>
+<form method="POST" id="rebootOnuForm" style="display:none;">
+    <input type="hidden" name="action" value="reboot_onu">
+    <input type="hidden" name="onu_row_id" id="reboot_onu_row_id" value="0">
+</form>
+<script>
+function confirmRebootOnu(d) {
+    const msg = "REBOOT ONT PELANGGAN SEKARANG?\n\n"
+        + "OLT : " + d.olt + "\n"
+        + "PON : " + d.pon + "\n"
+        + "Nama: " + d.name + "\n"
+        + "MAC : " + d.mac + "\n\n"
+        + "Koneksi internet pelanggan akan terputus ~30-60 detik selama ONT restart.";
+    if (confirm(msg)) {
+        document.getElementById('reboot_onu_row_id').value = d.id;
+        document.getElementById('rebootOnuForm').submit();
+    }
+}
+</script>
 <form method="POST" id="deleteOnuForm" style="display:none;">
     <input type="hidden" name="action" value="delete_onu">
     <input type="hidden" name="onu_row_id" id="delete_onu_row_id" value="0">
