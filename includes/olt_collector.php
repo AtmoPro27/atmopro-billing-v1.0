@@ -316,246 +316,187 @@ function fetchHsgqOnus(array $olt): array
     $pass = oltDecodePassword($olt['password_enc'] ?? '');
     $baseUrl = "http://{$ip}" . ($port !== 80 ? ":{$port}" : "");
 
-    $cookieFile = tempnam(sys_get_temp_dir(), 'hsgq_');
-    $token = '';
+    $doLogin = function (string $keyHash) use ($baseUrl, $user): array {
+        $payload = json_encode([
+            'method' => 'set',
+            'param' => [
+                'name' => $user,
+                'key' => $keyHash,
+                'captcha_v' => '',
+                'captcha_f' => '',
+            ],
+        ]);
+        $ch = curl_init();
+        curl_setopt_array($ch, [
+            CURLOPT_URL => "{$baseUrl}/userlogin?form=login",
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => $payload,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HEADER => true,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT => 12,
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Connection: close'],
+            CURLOPT_FORBID_REUSE => true,
+            CURLOPT_FRESH_CONNECT => true,
+        ]);
+        $resp = curl_exec($ch);
+        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $headerSize = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
+        $curlErr = curl_error($ch);
+        curl_close($ch);
 
-    $loginPayload = json_encode([
-        'method' => 'set',
-        'param' => [
-            'name' => $user,
-            'key' => md5($pass),
-            'captcha_v' => '',
-            'captcha_f' => '',
-        ],
-    ]);
-
-    $ch = curl_init();
-    curl_setopt_array($ch, [
-        CURLOPT_URL => "{$baseUrl}/userlogin?form=login",
-        CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => $loginPayload,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_HEADER => true,
-        CURLOPT_CONNECTTIMEOUT => 5,
-        CURLOPT_TIMEOUT => 12,
-        CURLOPT_COOKIEJAR => $cookieFile,
-        CURLOPT_COOKIEFILE => $cookieFile,
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
-    ]);
-    $loginResp = curl_exec($ch);
-    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $curlErr = curl_error($ch);
-    curl_close($ch);
-
-    if ($loginResp === false || $httpCode === 0) {
-        @unlink($cookieFile);
-        return ['ok' => false, 'error' => 'Koneksi ke OLT HSGQ gagal: ' . ($curlErr ?: 'Timeout / Unreachable'), 'onus' => []];
-    }
-
-    if (preg_match('/X-Token:\s*([^\r\n]+)/i', $loginResp, $tm)) {
-        $token = trim($tm[1]);
-    }
-
-    $headers = ['Content-Type: application/json'];
-    if ($token !== '') {
-        $headers[] = 'X-Token: ' . $token;
-    }
-
-    $ch2 = curl_init();
-    curl_setopt_array($ch2, [
-        CURLOPT_URL => "{$baseUrl}/onutable",
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_CONNECTTIMEOUT => 5,
-        CURLOPT_TIMEOUT => 15,
-        CURLOPT_COOKIEFILE => $cookieFile,
-        CURLOPT_HTTPHEADER => $headers,
-    ]);
-    $onuJson = curl_exec($ch2);
-    curl_close($ch2);
-    @unlink($cookieFile);
-
-    $parsed = json_decode((string)$onuJson, true);
-    $rows = $parsed['data'] ?? $parsed['onutable'] ?? (is_array($parsed) ? $parsed : []);
-
-    if (!is_array($rows) || empty($rows)) {
-        return ['ok' => false, 'error' => 'Gagal membaca tabel ONU HSGQ (cek kredensial login Web OLT HSGQ)', 'onus' => []];
-    }
-
-    $onus = [];
-    foreach ($rows as $idx => $r) {
-        if (!is_array($r)) continue;
-        $portId = $r['port_id'] ?? $r['pon_id'] ?? 1;
-        $onuId = (int)($r['onu_id'] ?? ($idx + 1));
-        $ponPort = "0/{$portId}";
-        $ponOnu = "{$ponPort}:{$onuId}";
-
-        $name = trim((string)($r['onu_name'] ?? $r['name'] ?? $r['desc'] ?? ''));
-        if ($name === '' || strtoupper($name) === 'NA') $name = "ONU-{$ponOnu}";
-
-        $mac = strtoupper(trim((string)($r['macaddr'] ?? $r['mac'] ?? '')));
-        $rawState = strtolower(trim((string)($r['status'] ?? $r['state'] ?? 'offline')));
-        $isUp = in_array($rawState, ['1', 'up', 'online', 'working'], true);
-
-        $rxRaw = (string)($r['receive_power'] ?? $r['rx_power'] ?? $r['rx'] ?? '--');
-        $rxNum = is_numeric($rxRaw) ? (float)$rxRaw : null;
-        if ($rxNum !== null && $rxNum < -100) {
-            $rxNum = round($rxNum / 100, 2);
-            $rxRaw = number_format($rxNum, 2, '.', '');
+        if ($resp === false || $httpCode === 0) {
+            return ['ok' => false, 'error' => 'Koneksi ke OLT HSGQ gagal: ' . ($curlErr ?: 'Timeout / Unreachable')];
         }
 
-        $txRaw = (string)($r['transmit_power'] ?? $r['tx_power'] ?? '--');
-        $temp = (string)($r['work_temprature'] ?? $r['temperature'] ?? '--');
-        $dist = (int)($r['distance'] ?? 0);
-        $downCause = trim((string)($r['last_down_reason'] ?? $r['down_reason'] ?? $r['dereg_reason'] ?? ''));
+        $rawHeaders = substr($resp, 0, $headerSize);
+        $rawBody = substr($resp, $headerSize);
+        $json = json_decode($rawBody, true);
 
-        if ($isUp) {
-            $status = 'Online';
-            if ($rxNum !== null && $rxNum < -26.0) {
-                $lossReason = 'Redaman Tinggi (' . number_format($rxNum, 2) . ' dBm)';
-                $lossCategory = 'weak_rx';
-            } else {
-                $lossReason = 'Normal';
-                $lossCategory = 'online';
-            }
-        } else {
-            $status = 'Offline';
-            $lc = strtolower($downCause);
-            if (str_contains($lc, 'power') || str_contains($lc, 'dying') || str_contains($lc, 'gasp')) {
-                $lossReason = 'Power Down (' . ($downCause ?: 'Dying Gasp') . ')';
-                $lossCategory = 'power_down';
-            } else {
-                $lossReason = $downCause !== '' ? "LOS ({$downCause})" : 'LOS / Offline';
-                $lossCategory = 'los';
-            }
+        $token = '';
+        if (preg_match('/X-Token:\s*([^\r\n]+)/i', $rawHeaders, $tm)) {
+            $token = trim($tm[1]);
         }
 
-        $onus[] = [
-            'pon_port' => $ponPort,
-            'onu_id' => $onuId,
-            'pon_onu_key' => $ponOnu,
-            'onu_name' => $name,
-            'mac_address' => $mac,
-            'status' => $status,
-            'rx_power' => $rxRaw !== '' ? $rxRaw : '--',
-            'rx_numeric' => $rxNum,
-            'tx_power' => $txRaw,
-            'temperature' => $temp,
-            'distance_m' => $dist,
-            'loss_reason' => $lossReason,
-            'loss_category' => $lossCategory,
-            'last_online_time' => (string)($r['last_up_time'] ?? $r['register_time'] ?? ''),
-            'last_offline_time' => (string)($r['last_down_time'] ?? ''),
-            'uptime_seconds' => 0,
+        if (($json['code'] ?? 0) == 1 && $token !== '') {
+            return ['ok' => true, 'token' => $token];
+        }
+
+        return [
+            'ok' => false,
+            'code' => (int)($json['code'] ?? 0),
+            'error' => trim((string)($json['message'] ?? 'Login HSGQ ditolak')),
         ];
+    };
+
+    // Firmware HSGQ memakai md5(user:pass), dengan fallback md5(pass) untuk seri lain
+    $loginRes = $doLogin(md5("{$user}:{$pass}"));
+    if (!$loginRes['ok'] && ($loginRes['code'] ?? 0) === 4027) {
+        $loginRes = $doLogin(md5($pass));
     }
+
+    if (!$loginRes['ok']) {
+        return ['ok' => false, 'error' => $loginRes['error'], 'onus' => []];
+    }
+
+    $token = $loginRes['token'];
+    $headers = ['Content-Type: application/json', 'X-Token: ' . $token, 'Connection: close'];
+
+    $httpGetHsgq = function (string $path) use ($baseUrl, $headers): ?array {
+        $ch = curl_init();
+        curl_setopt_array($ch, [
+            CURLOPT_URL => "{$baseUrl}{$path}",
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT => 15,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_FORBID_REUSE => true,
+            CURLOPT_FRESH_CONNECT => true,
+        ]);
+        $raw = curl_exec($ch);
+        curl_close($ch);
+        $dec = json_decode((string)$raw, true);
+        return is_array($dec) ? $dec : null;
+    };
+
+    // 1. Cek daftar port PON dari /board?info=pon (fallback ke port 1..4)
+    $boardJson = $httpGetHsgq('/board?info=pon');
+    $portIds = [];
+    if (!empty($boardJson['data']) && is_array($boardJson['data'])) {
+        foreach ($boardJson['data'] as $pInfo) {
+            if (!empty($pInfo['port_id'])) {
+                $portIds[] = (int)$pInfo['port_id'];
+            }
+        }
+    }
+    if (empty($portIds)) {
+        $portIds = [1, 2, 3, 4];
+    }
+
+    // 2. Tarik daftar ONU per port PON dari /onu_allow_list?port_id=X
+    $onus = [];
+    foreach ($portIds as $portId) {
+        $listJson = $httpGetHsgq("/onu_allow_list?port_id={$portId}");
+        $rows = $listJson['data'] ?? [];
+        if (!is_array($rows)) continue;
+
+        foreach ($rows as $idx => $r) {
+            if (!is_array($r)) continue;
+            $pId = (int)($r['port_id'] ?? $portId);
+            $onuId = (int)($r['onu_id'] ?? ($idx + 1));
+            $ponPort = "0/{$pId}";
+            $ponOnu = "{$ponPort}:{$onuId}";
+
+            $name = trim((string)($r['onu_name'] ?? ''));
+            if ($name === '' || strtoupper($name) === 'NA' || strtoupper($name) === 'NULL') {
+                $name = "ONU-{$ponOnu}";
+            }
+
+            $mac = strtoupper(trim((string)($r['macaddr'] ?? '')));
+            $rawState = strtolower(trim((string)($r['status'] ?? 'offline')));
+            $isUp = in_array($rawState, ['1', 'up', 'online', 'working'], true);
+
+            $rxRaw = trim((string)($r['receive_power'] ?? ''));
+            $rxNum = is_numeric($rxRaw) ? round((float)$rxRaw, 2) : null;
+            if ($rxNum !== null && $rxNum < -100) {
+                $rxNum = round($rxNum / 100, 2);
+            }
+            $rxFormatted = ($rxNum !== null && $isUp) ? number_format($rxNum, 2, '.', '') : '--';
+
+            $regTime = str_replace('\/', '/', trim((string)($r['register_time'] ?? '')));
+            $downTime = str_replace('\/', '/', trim((string)($r['last_down_time'] ?? '')));
+            if (stripos($downTime, 'Not Down') !== false) {
+                $downTime = '';
+            }
+            $downCause = trim((string)($r['last_down_reason'] ?? ''));
+
+            if ($isUp) {
+                $status = 'Online';
+                if ($rxNum !== null && $rxNum < -26.0) {
+                    $lossReason = 'Redaman Tinggi (' . $rxFormatted . ' dBm)';
+                    $lossCategory = 'weak_rx';
+                } else {
+                    $lossReason = 'Normal';
+                    $lossCategory = 'online';
+                }
+            } else {
+                $status = 'Offline';
+                $lc = strtolower($downCause);
+                if (str_contains($lc, 'power') || str_contains($lc, 'dying') || str_contains($lc, 'gasp')) {
+                    $lossReason = 'Power Down (' . ($downCause ?: 'Dying Gasp') . ')';
+                    $lossCategory = 'power_down';
+                } else {
+                    $lossReason = $downCause !== '' ? "LOS ({$downCause})" : 'LOS / Offline';
+                    $lossCategory = 'los';
+                }
+            }
+
+            $onus[] = [
+                'pon_port' => $ponPort,
+                'onu_id' => $onuId,
+                'pon_onu_key' => $ponOnu,
+                'onu_name' => $name,
+                'mac_address' => $mac,
+                'status' => $status,
+                'rx_power' => $rxFormatted,
+                'rx_numeric' => $isUp ? $rxNum : null,
+                'tx_power' => '--',
+                'temperature' => '--',
+                'distance_m' => 0,
+                'loss_reason' => $lossReason,
+                'loss_category' => $lossCategory,
+                'last_online_time' => $regTime,
+                'last_offline_time' => $downTime,
+                'uptime_seconds' => 0,
+            ];
+        }
+    }
+
+    // 3. Logout sesi agar tidak menumpuk di OLT HSGQ
+    $httpGetHsgq('/userlogout');
 
     return ['ok' => true, 'error' => null, 'onus' => $onus];
 }
-
-function syncOltDevices(PDO $pdo, ?int $oltId = null): array
-{
-    ensureOltTables($pdo);
-
-    if ($oltId !== null) {
-        $stmt = $pdo->prepare("SELECT * FROM olts WHERE id = ? AND is_active = 1");
-        $stmt->execute([$oltId]);
-        $olts = $stmt->fetchAll(PDO::FETCH_ASSOC);
-    } else {
-        $olts = $pdo->query("SELECT * FROM olts WHERE is_active = 1 ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC);
-    }
-
-    $summary = ['total_olts' => count($olts), 'success' => 0, 'failed' => 0, 'details' => []];
-
-    foreach ($olts as $olt) {
-        $res = $olt['brand'] === 'hsgq' ? fetchHsgqOnus($olt) : fetchHiosoOnus($olt);
-
-        if (!$res['ok']) {
-            $upd = $pdo->prepare("UPDATE olts SET last_sync_at = NOW(), last_status = 'error', last_error = ? WHERE id = ?");
-            $upd->execute([$res['error'], $olt['id']]);
-            $summary['failed']++;
-            $summary['details'][] = "{$olt['name']}: Gagal ({$res['error']})";
-            continue;
-        }
-
-        $pdo->beginTransaction();
-        try {
-            $seenKeys = [];
-            $upsert = $pdo->prepare("
-                INSERT INTO olt_onus (
-                    olt_id, pon_port, onu_id, pon_onu_key, onu_name, mac_address, status,
-                    rx_power, rx_numeric, tx_power, temperature, distance_m,
-                    loss_reason, loss_category, last_online_time, last_offline_time, uptime_seconds, offline_since, updated_at
-                ) VALUES (
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(? = 'Online', NULL, NOW()), NOW()
-                )
-                ON DUPLICATE KEY UPDATE
-                    pon_port = VALUES(pon_port),
-                    onu_id = VALUES(onu_id),
-                    onu_name = VALUES(onu_name),
-                    mac_address = VALUES(mac_address),
-                    status = VALUES(status),
-                    rx_power = VALUES(rx_power),
-                    rx_numeric = VALUES(rx_numeric),
-                    tx_power = VALUES(tx_power),
-                    temperature = VALUES(temperature),
-                    distance_m = VALUES(distance_m),
-                    loss_reason = VALUES(loss_reason),
-                    loss_category = VALUES(loss_category),
-                    last_online_time = VALUES(last_online_time),
-                    last_offline_time = VALUES(last_offline_time),
-                    uptime_seconds = VALUES(uptime_seconds),
-                    offline_since = IF(VALUES(status) = 'Online', NULL, COALESCE(offline_since, NOW())),
-                    updated_at = NOW()
-            ");
-
-            foreach ($res['onus'] as $onu) {
-                $seenKeys[] = $onu['pon_onu_key'];
-                $upsert->execute([
-                    $olt['id'],
-                    $onu['pon_port'],
-                    $onu['onu_id'],
-                    $onu['pon_onu_key'],
-                    $onu['onu_name'],
-                    $onu['mac_address'],
-                    $onu['status'],
-                    $onu['rx_power'],
-                    $onu['rx_numeric'],
-                    $onu['tx_power'],
-                    $onu['temperature'],
-                    $onu['distance_m'],
-                    $onu['loss_reason'],
-                    $onu['loss_category'],
-                    $onu['last_online_time'],
-                    $onu['last_offline_time'],
-                    $onu['uptime_seconds'],
-                    $onu['status'],
-                ]);
-            }
-
-            if (!empty($seenKeys)) {
-                $placeholders = implode(',', array_fill(0, count($seenKeys), '?'));
-                $delStmt = $pdo->prepare("DELETE FROM olt_onus WHERE olt_id = ? AND pon_onu_key NOT IN ({$placeholders})");
-                $delStmt->execute(array_merge([$olt['id']], $seenKeys));
-            }
-
-            $upd = $pdo->prepare("UPDATE olts SET last_sync_at = NOW(), last_status = 'ok', last_error = NULL WHERE id = ?");
-            $upd->execute([$olt['id']]);
-            $pdo->commit();
-
-            $summary['success']++;
-            $summary['details'][] = "{$olt['name']}: " . count($res['onus']) . " ONU tersinkron";
-        } catch (Throwable $e) {
-            if ($pdo->inTransaction()) $pdo->rollBack();
-            $upd = $pdo->prepare("UPDATE olts SET last_sync_at = NOW(), last_status = 'error', last_error = ? WHERE id = ?");
-            $upd->execute([$e->getMessage(), $olt['id']]);
-            $summary['failed']++;
-            $summary['details'][] = "{$olt['name']}: DB Error ({$e->getMessage()})";
-        }
-    }
-
-    return $summary;
-}
-
 
 function normalizeMacClean(?string $mac): string
 {
@@ -947,7 +888,7 @@ function deleteOnuFromOlt(PDO $pdo, int $oltOnuRowId): array
         $cookieFile = tempnam(sys_get_temp_dir(), 'hsgq_del_');
         $loginPayload = json_encode([
             'method' => 'set',
-            'param' => ['name' => $user, 'key' => md5($pass), 'captcha_v' => '', 'captcha_f' => ''],
+            'param' => ['name' => $user, 'key' => md5("{$user}:{$pass}"), 'captcha_v' => '', 'captcha_f' => ''],
         ]);
         $ch = curl_init();
         curl_setopt_array($ch, [
