@@ -873,3 +873,154 @@ function cleanupStaleOnus(PDO $pdo, int $daysThreshold = 15): array
         'errors' => $errors,
     ];
 }
+
+
+function deleteOnuFromOlt(PDO $pdo, int $oltOnuRowId): array
+{
+    ensureOltTables($pdo);
+    $stmt = $pdo->prepare("
+        SELECT u.*, o.name AS olt_name, o.brand, o.ip_address, o.http_port, o.username, o.password_enc
+        FROM olt_onus u
+        JOIN olts o ON u.olt_id = o.id
+        WHERE u.id = ?
+    ");
+    $stmt->execute([$oltOnuRowId]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    if (!$row) {
+        return ['ok' => false, 'message' => 'Data ONU tidak ditemukan di database.'];
+    }
+    if (strcasecmp((string)$row['status'], 'Online') === 0) {
+        return ['ok' => false, 'message' => 'ONU masih berstatus Online! Matikan/cabut ONT lama terlebih dahulu.'];
+    }
+
+    $ip = trim((string)$row['ip_address']);
+    $port = (int)($row['http_port'] ?: 80);
+    $user = (string)($row['username'] ?? 'admin');
+    $pass = oltDecodePassword($row['password_enc'] ?? '');
+    $baseUrl = "http://{$ip}" . ($port !== 80 ? ":{$port}" : "");
+    $ponPort = (string)$row['pon_port'];
+    $ponOnuKey = (string)$row['pon_onu_key'];
+
+    if ($row['brand'] === 'hioso') {
+        httpGetBasicAuth("{$baseUrl}/onuDeleteOnuList.asp?oltponno=" . urlencode($ponPort), $user, $pass, 10);
+
+        $ch = curl_init();
+        curl_setopt_array($ch, [
+            CURLOPT_URL => "{$baseUrl}/goform/deleteOnu",
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => http_build_query(['onuId' => $ponOnuKey]),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT => 12,
+            CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
+            CURLOPT_USERPWD => "{$user}:{$pass}",
+            CURLOPT_HTTPHEADER => ['Connection: close'],
+            CURLOPT_FORBID_REUSE => true,
+            CURLOPT_FRESH_CONNECT => true,
+        ]);
+        $delResp = curl_exec($ch);
+        $delCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $delErr = curl_error($ch);
+        curl_close($ch);
+
+        if ($delResp === false || ($delCode !== 200 && $delCode !== 302)) {
+            return ['ok' => false, 'message' => 'Gagal menghapus ONU di OLT Hioso: ' . ($delErr ?: "HTTP {$delCode}")];
+        }
+
+        usleep(500000);
+        $saveRes = httpGetBasicAuth("{$baseUrl}/goform/saveConfiguration", $user, $pass, 15);
+        $savedNote = $saveRes['ok'] ? ' & Save Config berhasil' : '';
+
+        $pdo->prepare("DELETE FROM olt_onus WHERE id = ?")->execute([$oltOnuRowId]);
+        $mc = normalizeMacClean($row['mac_address'] ?? '');
+        if ($mc !== '') {
+            $pdo->prepare("DELETE FROM olt_onu_aliases WHERE mac_clean = ?")->execute([$mc]);
+        }
+
+        return [
+            'ok' => true,
+            'message' => "ONU {$ponOnuKey} ({$row['mac_address']}) dihapus dari {$row['olt_name']}{$savedNote}."
+        ];
+    } elseif ($row['brand'] === 'hsgq') {
+        $cookieFile = tempnam(sys_get_temp_dir(), 'hsgq_del_');
+        $loginPayload = json_encode([
+            'method' => 'set',
+            'param' => ['name' => $user, 'key' => md5($pass), 'captcha_v' => '', 'captcha_f' => ''],
+        ]);
+        $ch = curl_init();
+        curl_setopt_array($ch, [
+            CURLOPT_URL => "{$baseUrl}/userlogin?form=login",
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => $loginPayload,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HEADER => true,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT => 12,
+            CURLOPT_COOKIEJAR => $cookieFile,
+            CURLOPT_COOKIEFILE => $cookieFile,
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+        ]);
+        $loginResp = curl_exec($ch);
+        curl_close($ch);
+
+        $token = '';
+        if (preg_match('/X-Token:\s*([^\r\n]+)/i', (string)$loginResp, $tm)) {
+            $token = trim($tm[1]);
+        }
+        $headers = ['Content-Type: application/json'];
+        if ($token !== '') $headers[] = 'X-Token: ' . $token;
+
+        $portNum = (int)preg_replace('/^0\//', '', $ponPort);
+        $delPayload = json_encode([
+            'method' => 'delete',
+            'param' => [
+                'port_id' => $portNum,
+                'onu_id' => (int)$row['onu_id'],
+                'macaddr' => strtolower((string)$row['mac_address']),
+            ],
+        ]);
+        $ch2 = curl_init();
+        curl_setopt_array($ch2, [
+            CURLOPT_URL => "{$baseUrl}/onumgmt?form=config",
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => $delPayload,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 12,
+            CURLOPT_COOKIEFILE => $cookieFile,
+            CURLOPT_HTTPHEADER => $headers,
+        ]);
+        $dResp = curl_exec($ch2);
+        curl_close($ch2);
+
+        $ch3 = curl_init();
+        curl_setopt_array($ch3, [
+            CURLOPT_URL => "{$baseUrl}/system?form=save",
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 12,
+            CURLOPT_COOKIEFILE => $cookieFile,
+            CURLOPT_HTTPHEADER => $headers,
+        ]);
+        curl_exec($ch3);
+        curl_close($ch3);
+        @unlink($cookieFile);
+
+        $dJson = json_decode((string)$dResp, true);
+        if (isset($dJson['code']) && (int)$dJson['code'] !== 0 && (int)$dJson['code'] !== 1) {
+            return ['ok' => false, 'message' => 'Gagal menghapus ONU di OLT HSGQ: ' . ($dJson['message'] ?? 'Error')];
+        }
+
+        $pdo->prepare("DELETE FROM olt_onus WHERE id = ?")->execute([$oltOnuRowId]);
+        $mc = normalizeMacClean($row['mac_address'] ?? '');
+        if ($mc !== '') {
+            $pdo->prepare("DELETE FROM olt_onu_aliases WHERE mac_clean = ?")->execute([$mc]);
+        }
+
+        return [
+            'ok' => true,
+            'message' => "ONU {$ponOnuKey} dihapus dari {$row['olt_name']} & Save Config berhasil."
+        ];
+    }
+
+    return ['ok' => false, 'message' => 'Tipe OLT tidak didukung.'];
+}
