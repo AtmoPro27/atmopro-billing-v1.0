@@ -112,6 +112,49 @@
         }
         .table-responsive { overflow-x: auto; }
     </style>
+<!-- ADMIN_READONLY_UI -->
+<?php if (isset($_SESSION['user_role']) && $_SESSION['user_role'] === 'admin'): ?>
+<style>
+    /* Sembunyikan tombol link ke halaman aksi/detail/tambah/edit/hapus */
+    a[href*="add"], a[href*="create"], a[href*="edit"], a[href*="delete"],
+    a[href*="detail"], a[href*="view"], a[href*="activate"], a[href*="pay"],
+    a[href*="cancel"], a[href*="reply"], a[href*="status"], a[href*="confirm"],
+    a[href*="sync"], a[href*="import"], a[href*="export"], a[href*="print"],
+    a[href*="generate"], a[href*="send_wa"], a[href*="bagi_hasil_add"],
+    a[href*="zakat_add"], a[href*="investor_add"], 
+    button[onclick*="delete"], button[onclick*="hapus"], button[onclick*="edit"],
+    button[onclick*="add"], button[onclick*="tambah"], button[onclick*="pay"],
+    button[onclick*="bayar"], button[onclick*="isolir"], button[onclick*="sync"],
+    button[data-bs-target*="add"], button[data-bs-target*="edit"],
+    button[data-bs-target*="import"], button[data-bs-target*="modal"],
+    .btn-group .btn, td .btn, .card-header .btn {
+        display: none !important;
+    }
+</style>
+<script>
+document.addEventListener("DOMContentLoaded", function() {
+    // Hapus tombol aksi di dalam tabel & header card agar tidak bisa diklik via inspect
+    const selectors = [
+        "a[href*='add']", "a[href*='create']", "a[href*='edit']", "a[href*='delete']",
+        "a[href*='detail']", "a[href*='view']", "a[href*='activate']", "a[href*='pay']",
+        "a[href*='cancel']", "a[href*='reply']", "a[href*='status']", "a[href*='confirm']",
+        "a[href*='sync']", "a[href*='import']", "a[href*='export']", "a[href*='print']",
+        "a[href*='generate']", "a[href*='send_wa']", "td .btn", "td button", ".card-header .btn"
+    ];
+    document.querySelectorAll(selectors.join(",")).forEach(el => el.remove());
+
+    // Blokir semua form submit di halaman
+    document.querySelectorAll("form").forEach(form => {
+        if (!form.action.includes("logout") && form.method.toLowerCase() === "post") {
+            form.addEventListener("submit", function(e) {
+                e.preventDefault();
+                alert("Akses Ditolak: Akun Admin hanya memiliki izin melihat.");
+            });
+        }
+    });
+});
+</script>
+<?php endif; ?>
 </head>
 <body>
 
@@ -160,9 +203,10 @@
 
         <?php if ($user_role == 'teknisi'): ?>
             <a href="/modules/genieacs/index.php" class="nav-link"><i class="fas fa-tower-broadcast"></i> GenieACS</a>
+            <a href="/modules/olt/index.php" class="nav-link"><i class="fas fa-network-wired"></i> Monitoring OLT</a>
         <?php endif; ?>
 
-        <?php if ($is_admin): ?>
+        <?php if ($user_role == 'super_admin'): ?>
             <a href="#" class="nav-link dropdown-toggle" data-bs-toggle="collapse" data-bs-target="#mikrotikMenu">
                 <i class="fas fa-cogs"></i> Manajemen Mikrotik
             </a>
@@ -174,6 +218,7 @@
 
         <?php if ($is_admin): ?>
             <a href="/modules/genieacs/index.php" class="nav-link"><i class="fas fa-tower-broadcast"></i> GenieACS</a>
+            <a href="/modules/olt/index.php" class="nav-link"><i class="fas fa-network-wired"></i> Monitoring OLT</a>
         <?php endif; ?>
 
         <?php if ($_SESSION['user_role'] == 'super_admin'): ?>
@@ -203,12 +248,12 @@
                 <a href="/modules/finance/pengeluaran.php" class="nav-link" style="padding-left:45px"><i class="fas fa-arrow-down text-danger"></i> PENGELUARAN</a>
                 <a href="/modules/finance/bagi_hasil.php" class="nav-link" style="padding-left:45px"><i class="fas fa-hand-holding-usd text-warning"></i> BAGI HASIL</a>
                 <a href="/modules/finance/laba_rugi.php" class="nav-link" style="padding-left:45px"><i class="fas fa-chart-pie text-primary"></i> LABA RUGI</a>
-                <a href="/modules/finance/setting_auto_pengeluaran.php" class="nav-link" style="padding-left:45px"><i class="fas fa-cog text-secondary"></i> SETTING AUTO</a>
-                <a href="/modules/finance/zakat.php" class="nav-link" style="padding-left:45px"><i class="fas fa-hand-holding-heart text-success"></i> ZAKAT</a> 
+                <a href="/modules/finance/zakat.php" class="nav-link" style="padding-left:45px"><i class="fas fa-hand-holding-heart text-success"></i> ZAKAT</a>
+                <a href="/modules/finance/setting_auto_pengeluaran.php" class="nav-link" style="padding-left:45px"><i class="fas fa-cog text-secondary"></i> SETTING AUTO</a> 
  </div>
         </div>
 
-        <?php if ($is_admin): ?>
+        <?php if ($user_role == 'super_admin'): ?>
             <a href="/modules/logs/index.php" class="nav-link"><i class="fas fa-history"></i> Log Aktivitas</a>
         <?php endif; ?>
         <hr>
