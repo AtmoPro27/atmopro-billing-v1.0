@@ -42,6 +42,7 @@ function ensureOltTables(PDO $pdo): void
             last_online_time VARCHAR(32) DEFAULT '',
             last_offline_time VARCHAR(32) DEFAULT '',
             uptime_seconds BIGINT DEFAULT 0,
+            online_since DATETIME DEFAULT NULL,
             offline_since DATETIME DEFAULT NULL,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             UNIQUE KEY uniq_olt_onu (olt_id, pon_onu_key),
@@ -50,6 +51,7 @@ function ensureOltTables(PDO $pdo): void
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     ");
     try { $pdo->exec("ALTER TABLE olt_onus ADD COLUMN offline_since DATETIME DEFAULT NULL AFTER uptime_seconds"); } catch (Throwable $e) {}
+    try { $pdo->exec("ALTER TABLE olt_onus ADD COLUMN online_since DATETIME DEFAULT NULL AFTER uptime_seconds"); } catch (Throwable $e) {}
 
     $pdo->exec("CREATE TABLE IF NOT EXISTS olt_onu_aliases (id INT AUTO_INCREMENT PRIMARY KEY, mac_clean VARCHAR(20) NOT NULL UNIQUE, pelanggan_id INT DEFAULT NULL, id_pelanggan VARCHAR(64) DEFAULT NULL, custom_name VARCHAR(150) NOT NULL, match_source VARCHAR(50) DEFAULT 'manual', updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 }
@@ -1064,9 +1066,9 @@ function syncOltDevices(PDO $pdo, ?int $oltId = null): array
                 INSERT INTO olt_onus (
                     olt_id, pon_port, onu_id, pon_onu_key, onu_name, mac_address, status,
                     rx_power, rx_numeric, tx_power, temperature, distance_m,
-                    loss_reason, loss_category, last_online_time, last_offline_time, uptime_seconds, offline_since, updated_at
+                    loss_reason, loss_category, last_online_time, last_offline_time, uptime_seconds, online_since, offline_since, updated_at
                 ) VALUES (
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(? = 'Online', NULL, NOW()), NOW()
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(? = 'Online', NOW(), NULL), IF(? = 'Online', NULL, NOW()), NOW()
                 )
                 ON DUPLICATE KEY UPDATE
                     pon_port = VALUES(pon_port),
@@ -1084,6 +1086,7 @@ function syncOltDevices(PDO $pdo, ?int $oltId = null): array
                     last_online_time = VALUES(last_online_time),
                     last_offline_time = VALUES(last_offline_time),
                     uptime_seconds = VALUES(uptime_seconds),
+                    online_since = IF(VALUES(status) = 'Online', COALESCE(online_since, NOW()), NULL),
                     offline_since = IF(VALUES(status) = 'Online', NULL, COALESCE(offline_since, NOW())),
                     updated_at = NOW()
             ");
@@ -1108,6 +1111,7 @@ function syncOltDevices(PDO $pdo, ?int $oltId = null): array
                     $onu['last_online_time'],
                     $onu['last_offline_time'],
                     $onu['uptime_seconds'],
+                    $onu['status'],
                     $onu['status'],
                 ]);
             }

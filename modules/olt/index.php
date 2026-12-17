@@ -494,9 +494,9 @@ include __DIR__ . '/../../includes/header.php';
                                 <td class="text-nowrap"><span class="<?= $lossBadge ?>"><?= htmlspecialchars($u['loss_reason']) ?></span></td>
                                 <td class="text-nowrap text-muted" style="font-size:0.75rem;">
                                     <?php if ($u['status'] === 'Online'): ?>
-                                        Up: <?= htmlspecialchars($u['last_online_time'] ?: '-') ?>
+                                        <?php $upDisp = ($u['last_online_time'] && stripos($u['last_online_time'], 'Not Register') === false) ? $u['last_online_time'] : (!empty($u['online_since']) ? date('Y-m-d H:i', strtotime($u['online_since'])) : '-'); ?>Up: <?= htmlspecialchars($upDisp) ?>
                                     <?php else: ?>
-                                        Down: <?= htmlspecialchars($u['last_offline_time'] ?: '-') ?>
+                                        <?php $downDisp = $u['last_offline_time'] ?: (!empty($u['offline_since']) ? date('Y-m-d H:i', strtotime($u['offline_since'])) : '-'); ?>Down: <?= htmlspecialchars($downDisp) ?>
                                     <?php endif; ?>
                                 </td>
                                 <?php if ($canSyncOlt): ?>
