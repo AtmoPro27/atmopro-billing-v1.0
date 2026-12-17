@@ -15,6 +15,61 @@ $canSyncOlt = in_array($userRole, ['super_admin', 'teknisi'], true);
 $pdo = Database::getInstance()->getConnection();
 ensureOltTables($pdo);
 
+// Endpoint AJAX Tes Koneksi OLT sebelum disimpan
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['ajax'] ?? '') === 'test_olt') {
+    header('Content-Type: application/json; charset=utf-8');
+    if (!$canManageOlt) {
+        echo json_encode(['ok' => false, 'message' => 'Akses ditolak.']);
+        exit;
+    }
+
+    $oltId = (int)($_POST['olt_id'] ?? 0);
+    $brand = in_array($_POST['brand'] ?? '', ['hioso', 'hsgq'], true) ? $_POST['brand'] : 'hioso';
+    $ip = trim((string)($_POST['ip_address'] ?? ''));
+    $port = max(1, (int)($_POST['http_port'] ?? 80));
+    $user = trim((string)($_POST['username'] ?? 'admin'));
+    $passPlain = (string)($_POST['password'] ?? '');
+    $snmp = trim((string)($_POST['snmp_community'] ?? 'public'));
+
+    if ($ip === '') {
+        echo json_encode(['ok' => false, 'message' => 'IP Address OLT wajib diisi.']);
+        exit;
+    }
+
+    $passEnc = '';
+    if ($passPlain !== '') {
+        $passEnc = oltEncodePassword($passPlain);
+    } elseif ($oltId > 0) {
+        $st = $pdo->prepare("SELECT password_enc FROM olts WHERE id = ?");
+        $st->execute([$oltId]);
+        $passEnc = (string)($st->fetchColumn() ?: '');
+    }
+
+    $mockOlt = [
+        'brand' => $brand,
+        'ip_address' => $ip,
+        'http_port' => $port,
+        'username' => $user,
+        'password_enc' => $passEnc,
+        'snmp_community' => $snmp,
+    ];
+
+    $res = ($brand === 'hsgq') ? fetchHsgqOnus($mockOlt) : fetchHiosoOnus($mockOlt);
+    if ($res['ok']) {
+        $cnt = count($res['onus']);
+        echo json_encode([
+            'ok' => true,
+            'message' => "Koneksi berhasil! Terhubung ke {$ip} ({$cnt} ONU terbaca)."
+        ]);
+    } else {
+        echo json_encode([
+            'ok' => false,
+            'message' => "Koneksi gagal: " . ($res['error'] ?? 'Tidak dapat terhubung ke OLT')
+        ]);
+    }
+    exit;
+}
+
 $flashMsg = '';
 $flashType = 'success';
 
@@ -263,7 +318,7 @@ include __DIR__ . '/../../includes/header.php';
         </div>
     </div>
 
-    <!-- Filter & Pencarian Instan -->
+    <!-- Filter & Pencarian Real-Time -->
     <div class="card border-0 shadow-sm mb-3">
         <div class="card-body py-2 px-3">
             <form method="GET" class="row g-2 align-items-center">
@@ -285,7 +340,7 @@ include __DIR__ . '/../../includes/header.php';
                         <?php endforeach; ?>
                     </select>
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-2">
                     <select name="cat" class="form-select form-select-sm" onchange="this.form.submit()">
                         <option value="all" <?= $filterCat === 'all' ? 'selected' : '' ?>>Semua Status</option>
                         <option value="online" <?= $filterCat === 'online' ? 'selected' : '' ?>>Online Saja</option>
@@ -295,14 +350,26 @@ include __DIR__ . '/../../includes/header.php';
                         <option value="weak_rx" <?= $filterCat === 'weak_rx' ? 'selected' : '' ?>>Redaman Tinggi (&lt; -27 dBm)</option>
                     </select>
                 </div>
-                <div class="col-md-4">
-                    <input type="text" id="searchOnuInput" class="form-control form-control-sm" placeholder="Ketik Nama ONU, MAC Address, atau PON:ID...">
+                <div class="col-md-3">
+                    <div class="input-group input-group-sm">
+                        <span class="input-group-text bg-white"><i class="fas fa-search text-muted"></i></span>
+                        <input type="text" id="searchOnuInput" class="form-control" placeholder="Cari Nama ONU, MAC, PON..." autocomplete="off">
+                        <button type="button" id="clearSearchBtn" class="btn btn-outline-secondary" style="display:none;" title="Hapus pencarian">&times;</button>
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <select id="pageSizeSelect" class="form-select form-select-sm" title="Jumlah baris per halaman">
+                        <option value="25" selected>25 / halaman</option>
+                        <option value="50">50 / halaman</option>
+                        <option value="100">100 / halaman</option>
+                        <option value="0">Tampilkan Semua</option>
+                    </select>
                 </div>
             </form>
         </div>
     </div>
 
-    <!-- Tabel Daftar ONU -->
+    <!-- Tabel Daftar ONU + Pagination -->
     <div class="card border-0 shadow-sm">
         <div class="table-responsive">
             <table class="table table-hover table-sm align-middle mb-0" style="font-size:0.84rem;">
@@ -320,9 +387,9 @@ include __DIR__ . '/../../includes/header.php';
                         <th>Waktu Offline / Online</th>
                     </tr>
                 </thead>
-                <tbody>
+                <tbody id="onuTableBody">
                     <?php if (empty($onus)): ?>
-                        <tr>
+                        <tr id="emptyDbRow">
                             <td colspan="10" class="text-center py-4 text-muted">Belum ada data ONU yang sesuai filter.</td>
                         </tr>
                     <?php else: ?>
@@ -371,9 +438,20 @@ include __DIR__ . '/../../includes/header.php';
                                 </td>
                             </tr>
                         <?php endforeach; ?>
+                        <tr id="noSearchMatchRow" style="display:none;">
+                            <td colspan="10" class="text-center py-4 text-muted">Tidak ditemukan ONU yang cocok dengan kata kunci pencarian.</td>
+                        </tr>
                     <?php endif; ?>
                 </tbody>
             </table>
+        </div>
+
+        <!-- Bar Navigasi Pagination -->
+        <div class="card-footer bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 px-3">
+            <div id="paginationInfo" class="small text-muted">Menampilkan 0 data</div>
+            <nav aria-label="Navigasi halaman ONU">
+                <ul id="paginationControls" class="pagination pagination-sm mb-0"></ul>
+            </nav>
         </div>
     </div>
 </div>
@@ -381,7 +459,7 @@ include __DIR__ . '/../../includes/header.php';
 <?php if ($canManageOlt): ?>
 <div class="modal fade" id="oltModal" tabindex="-1">
     <div class="modal-dialog">
-        <form method="POST" class="modal-content">
+        <form method="POST" id="oltForm" class="modal-content">
             <input type="hidden" name="action" value="save_olt">
             <input type="hidden" name="olt_id" id="olt_id" value="0">
             <div class="modal-header">
@@ -389,6 +467,8 @@ include __DIR__ . '/../../includes/header.php';
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
+                <div id="testOltAlert" class="alert py-2 px-3 small mb-2" style="display:none;"></div>
+
                 <div class="mb-2">
                     <label class="form-label small fw-semibold">Nama OLT *</label>
                     <input type="text" name="name" id="olt_name" class="form-control form-control-sm" placeholder="Contoh: OLT Hioso Timur" required>
@@ -426,8 +506,13 @@ include __DIR__ . '/../../includes/header.php';
                 </div>
             </div>
             <div class="modal-footer justify-content-between">
-                <div id="deleteOltWrap" style="display:none;">
-                    <button type="button" class="btn btn-outline-danger btn-sm" onclick="submitDeleteOlt()">Hapus OLT</button>
+                <div class="d-flex gap-1">
+                    <button type="button" id="btnTestOlt" class="btn btn-outline-info btn-sm fw-semibold" onclick="testOltConnection()">
+                        <i class="fas fa-plug me-1"></i> Tes Koneksi
+                    </button>
+                    <div id="deleteOltWrap" style="display:none;">
+                        <button type="button" class="btn btn-outline-danger btn-sm" onclick="submitDeleteOlt()">Hapus</button>
+                    </div>
                 </div>
                 <div>
                     <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
@@ -444,15 +529,133 @@ include __DIR__ . '/../../includes/header.php';
 <?php endif; ?>
 
 <script>
-document.getElementById('searchOnuInput')?.addEventListener('input', function () {
-    const q = this.value.trim().toLowerCase();
-    document.querySelectorAll('.onu-row').forEach(tr => {
-        const hay = tr.getAttribute('data-search') || '';
-        tr.style.display = (!q || hay.includes(q)) ? '' : 'none';
+(function () {
+    const searchInput = document.getElementById('searchOnuInput');
+    const clearBtn = document.getElementById('clearSearchBtn');
+    const pageSizeSelect = document.getElementById('pageSizeSelect');
+    const allRows = Array.from(document.querySelectorAll('#onuTableBody tr.onu-row'));
+    const noMatchRow = document.getElementById('noSearchMatchRow');
+    const infoEl = document.getElementById('paginationInfo');
+    const controlsEl = document.getElementById('paginationControls');
+
+    let currentPage = 1;
+
+    function renderTable() {
+        const q = (searchInput ? searchInput.value : '').trim().toLowerCase();
+        if (clearBtn) clearBtn.style.display = q ? 'inline-block' : 'none';
+
+        const pageSize = parseInt(pageSizeSelect ? pageSizeSelect.value : '25', 10);
+        const matched = allRows.filter(tr => {
+            const hay = tr.getAttribute('data-search') || '';
+            return !q || hay.includes(q);
+        });
+
+        const totalMatched = matched.length;
+        const totalPages = (pageSize > 0 && totalMatched > 0) ? Math.ceil(totalMatched / pageSize) : 1;
+        if (currentPage > totalPages) currentPage = totalPages;
+        if (currentPage < 1) currentPage = 1;
+
+        const startIdx = pageSize > 0 ? (currentPage - 1) * pageSize : 0;
+        const endIdx = pageSize > 0 ? startIdx + pageSize : totalMatched;
+
+        allRows.forEach(tr => tr.style.display = 'none');
+        matched.slice(startIdx, endIdx).forEach(tr => tr.style.display = '');
+
+        if (noMatchRow) {
+            noMatchRow.style.display = (allRows.length > 0 && totalMatched === 0) ? '' : 'none';
+        }
+
+        if (infoEl) {
+            if (totalMatched === 0) {
+                infoEl.textContent = 'Menampilkan 0 dari ' + allRows.length + ' ONU';
+            } else {
+                const showFrom = startIdx + 1;
+                const showTo = Math.min(endIdx, totalMatched);
+                infoEl.textContent = 'Menampilkan ' + showFrom + '–' + showTo + ' dari ' + totalMatched + ' ONU' + (q ? ' (hasil pencarian)' : '');
+            }
+        }
+
+        renderPaginationControls(totalPages);
+    }
+
+    function renderPaginationControls(totalPages) {
+        if (!controlsEl) return;
+        controlsEl.innerHTML = '';
+        if (totalPages <= 1) return;
+
+        const addItem = (label, page, disabled, active) => {
+            const li = document.createElement('li');
+            li.className = 'page-item' + (disabled ? ' disabled' : '') + (active ? ' active' : '');
+            const a = document.createElement('a');
+            a.className = 'page-link';
+            a.href = '#';
+            a.innerHTML = label;
+            a.addEventListener('click', (e) => {
+                e.preventDefault();
+                if (!disabled && !active) {
+                    currentPage = page;
+                    renderTable();
+                }
+            });
+            li.appendChild(a);
+            controlsEl.appendChild(li);
+        };
+
+        addItem('&laquo;', currentPage - 1, currentPage === 1, false);
+
+        const maxVisible = 5;
+        let startPage = Math.max(1, currentPage - Math.floor(maxVisible / 2));
+        let endPage = Math.min(totalPages, startPage + maxVisible - 1);
+        if (endPage - startPage + 1 < maxVisible) {
+            startPage = Math.max(1, endPage - maxVisible + 1);
+        }
+
+        if (startPage > 1) {
+            addItem('1', 1, false, false);
+            if (startPage > 2) addItem('...', startPage - 1, true, false);
+        }
+
+        for (let p = startPage; p <= endPage; p++) {
+            addItem(String(p), p, false, p === currentPage);
+        }
+
+        if (endPage < totalPages) {
+            if (endPage < totalPages - 1) addItem('...', endPage + 1, true, false);
+            addItem(String(totalPages), totalPages, false, false);
+        }
+
+        addItem('&raquo;', currentPage + 1, currentPage === totalPages, false);
+    }
+
+    searchInput?.addEventListener('input', () => {
+        currentPage = 1;
+        renderTable();
     });
-});
+
+    clearBtn?.addEventListener('click', () => {
+        if (searchInput) {
+            searchInput.value = '';
+            searchInput.focus();
+        }
+        currentPage = 1;
+        renderTable();
+    });
+
+    pageSizeSelect?.addEventListener('change', () => {
+        currentPage = 1;
+        renderTable();
+    });
+
+    renderTable();
+})();
+
+function hideTestAlert() {
+    const el = document.getElementById('testOltAlert');
+    if (el) el.style.display = 'none';
+}
 
 function resetOltForm() {
+    hideTestAlert();
     document.getElementById('oltModalTitle').textContent = 'Tambah OLT Baru';
     document.getElementById('olt_id').value = '0';
     document.getElementById('olt_name').value = '';
@@ -466,6 +669,7 @@ function resetOltForm() {
 }
 
 function editOltForm(o) {
+    hideTestAlert();
     document.getElementById('oltModalTitle').textContent = 'Edit OLT: ' + o.name;
     document.getElementById('olt_id').value = o.id;
     document.getElementById('olt_name').value = o.name;
@@ -477,6 +681,44 @@ function editOltForm(o) {
     document.getElementById('olt_snmp').value = o.snmp_community || 'public';
     document.getElementById('delete_olt_id').value = o.id;
     document.getElementById('deleteOltWrap').style.display = 'block';
+}
+
+async function testOltConnection() {
+    const btn = document.getElementById('btnTestOlt');
+    const alertBox = document.getElementById('testOltAlert');
+    const form = document.getElementById('oltForm');
+    if (!btn || !alertBox || !form) return;
+
+    const origHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Menguji...';
+
+    alertBox.className = 'alert alert-info py-2 px-3 small mb-2';
+    alertBox.textContent = 'Menghubungkan ke OLT...';
+    alertBox.style.display = 'block';
+
+    try {
+        const fd = new FormData(form);
+        const resp = await fetch('?ajax=test_olt', {
+            method: 'POST',
+            body: fd,
+            credentials: 'same-origin'
+        });
+        const data = await resp.json();
+        if (data.ok) {
+            alertBox.className = 'alert alert-success py-2 px-3 small mb-2 fw-semibold';
+            alertBox.innerHTML = '<i class="fas fa-check-circle me-1"></i> ' + data.message;
+        } else {
+            alertBox.className = 'alert alert-danger py-2 px-3 small mb-2';
+            alertBox.innerHTML = '<i class="fas fa-times-circle me-1"></i> ' + data.message;
+        }
+    } catch (err) {
+        alertBox.className = 'alert alert-danger py-2 px-3 small mb-2';
+        alertBox.textContent = 'Gagal memproses tes koneksi: ' + err.message;
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+    }
 }
 
 function submitDeleteOlt() {
