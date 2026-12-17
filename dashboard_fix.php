@@ -143,6 +143,33 @@ include 'includes/header.php';
 ?>
 
 <div class="content-wrapper">
+    <?php if (in_array($_SESSION['user_role'] ?? '', ['super_admin', 'admin', 'teknisi'], true)): ?>
+        <?php
+        $oltQuick = ['total' => 0, 'online' => 0, 'offline' => 0];
+        try {
+            $qOlt = $pdo->query("SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'Online' THEN 1 ELSE 0 END) AS online_cnt FROM olt_onus")->fetch(PDO::FETCH_ASSOC);
+            if ($qOlt) {
+                $oltQuick['total'] = (int)$qOlt['total'];
+                $oltQuick['online'] = (int)$qOlt['online_cnt'];
+                $oltQuick['offline'] = max(0, $oltQuick['total'] - $oltQuick['online']);
+            }
+        } catch (Throwable $e) {}
+        ?>
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            <a href="/modules/olt/index.php" class="btn btn-dark shadow-sm d-flex align-items-center justify-content-between flex-grow-1 flex-md-grow-0 px-3 py-2" style="border-radius:10px;">
+                <span><i class="fas fa-network-wired text-info me-2"></i><strong>Monitoring OLT</strong></span>
+                <?php if ($oltQuick['total'] > 0): ?>
+                    <span class="ms-3 badge bg-success"><?= $oltQuick['online'] ?> Up</span>
+                    <?php if ($oltQuick['offline'] > 0): ?>
+                        <span class="ms-1 badge bg-danger"><?= $oltQuick['offline'] ?> Down</span>
+                    <?php endif; ?>
+                <?php endif; ?>
+            </a>
+            <a href="/modules/genieacs/index.php" class="btn btn-outline-primary shadow-sm d-flex align-items-center justify-content-center flex-grow-1 flex-md-grow-0 px-3 py-2" style="border-radius:10px;">
+                <i class="fas fa-tower-broadcast me-2"></i><strong>GenieACS</strong>
+            </a>
+        </div>
+    <?php endif; ?>
     <div class="row">
         <div class="col mb-3">
             <div class="card text-white" style="background: linear-gradient(135deg, #0d5c1e, #1a8a2d); cursor: pointer;" onclick="showDetail('income')">
@@ -393,46 +420,6 @@ setInterval(updateTicketNotif, 60000);
 updateTicketNotif();
 </script>
 
-<div id="serverWidgetContainer">
 <?php include __DIR__ . '/includes/server_widget.php'; ?>
-</div>
-
-<script>
-(function () {
-    const container = document.getElementById('serverWidgetContainer');
-    if (!container) return;
-
-    async function refreshServerWidget() {
-        try {
-            const response = await fetch('/includes/server_widget_ajax.php', {
-                method: 'GET',
-                credentials: 'same-origin',
-                cache: 'no-store',
-                headers: {
-                    'X-Requested-With': 'XMLHttpRequest'
-                }
-            });
-
-            // Jangan mengganti widget jika sesi login sudah berakhir.
-            if (!response.ok || response.redirected) return;
-
-            const contentType = response.headers.get('content-type') || '';
-            if (!contentType.includes('text/html')) return;
-
-            const html = await response.text();
-
-            // Pastikan respons benar-benar berisi widget monitor.
-            if (!html.includes('Monitor Server')) return;
-
-            container.innerHTML = html;
-        } catch (error) {
-            // Jika jaringan gagal, widget terakhir tetap ditampilkan.
-            console.warn('Refresh monitor server gagal:', error);
-        }
-    }
-
-    setInterval(refreshServerWidget, 30000);
-})();
-</script>
 
 <?php include 'includes/footer.php'; ?>
