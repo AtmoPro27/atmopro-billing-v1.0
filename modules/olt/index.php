@@ -111,9 +111,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->prepare("DELETE FROM olts WHERE id = ?")->execute([$id]);
             $flashMsg = "Data OLT berhasil dihapus.";
         }
+    } elseif ($action === 'save_alias' && $canSyncOlt) {
+        $macClean = normalizeMacClean($_POST['mac_address'] ?? '');
+        $customName = trim((string)($_POST['custom_name'] ?? ''));
+        $pelId = (int)($_POST['pelanggan_id'] ?? 0);
+        if ($macClean !== '') {
+            if ($pelId > 0) {
+                $stP = $pdo->prepare("SELECT id, id_pelanggan, nama_lengkap FROM pelanggan WHERE id = ?");
+                $stP->execute([$pelId]);
+                $pelRow = $stP->fetch(PDO::FETCH_ASSOC);
+                if ($pelRow) {
+                    $up = $pdo->prepare("INSERT INTO olt_onu_aliases (mac_clean, pelanggan_id, id_pelanggan, custom_name, match_source, updated_at) VALUES (?, ?, ?, ?, 'manual', NOW()) ON DUPLICATE KEY UPDATE pelanggan_id=VALUES(pelanggan_id), id_pelanggan=VALUES(id_pelanggan), custom_name=VALUES(custom_name), match_source='manual', updated_at=NOW()");
+                    $up->execute([$macClean, $pelRow['id'], $pelRow['id_pelanggan'], $pelRow['nama_lengkap']]);
+                    $flashMsg = "ONU berhasil dihubungkan ke <strong>" . htmlspecialchars($pelRow['nama_lengkap']) . "</strong>.";
+                }
+            } elseif ($customName !== '') {
+                $up = $pdo->prepare("INSERT INTO olt_onu_aliases (mac_clean, pelanggan_id, id_pelanggan, custom_name, match_source, updated_at) VALUES (?, NULL, NULL, ?, 'manual', NOW()) ON DUPLICATE KEY UPDATE pelanggan_id=NULL, id_pelanggan=NULL, custom_name=VALUES(custom_name), match_source='manual', updated_at=NOW()");
+                $up->execute([$macClean, $customName]);
+                $flashMsg = "Nama ONU berhasil disimpan menjadi <strong>" . htmlspecialchars($customName) . "</strong>.";
+            } else {
+                $pdo->prepare("DELETE FROM olt_onu_aliases WHERE mac_clean = ?")->execute([$macClean]);
+                $flashMsg = "Nama alias dihapus.";
+            }
+        }
     } elseif ($action === 'auto_match' && $canSyncOlt) {
         $mRes = autoMatchOnuCustomers($pdo);
-        $flashMsg = "Auto-Match selesai: <strong>{$mRes['matched']}</strong> dari {$mRes['total_onus']} ONU berhasil dicocokkan dengan data Pelanggan.";
+        $flashMsg = "Auto-Match selesai: <strong>{$mRes['matched_tanpa_nama_na']}</strong> ONU tanpa nama berhasil terhubung ke data Pelanggan.";
     } elseif ($action === 'sync_all' && $canSyncOlt) {
         $targetOlt = !empty($_POST['olt_id']) ? (int)$_POST['olt_id'] : null;
         $res = syncOltDevices($pdo, $targetOlt);
@@ -181,6 +204,7 @@ $stats = $pdo->query("
 
 $ponList = $pdo->query("SELECT DISTINCT pon_port FROM olt_onus {$statWhere} ORDER BY pon_port ASC")->fetchAll(PDO::FETCH_COLUMN);
 
+$allCustomers = $canSyncOlt ? $pdo->query("SELECT id, id_pelanggan, nama_lengkap FROM pelanggan ORDER BY nama_lengkap ASC")->fetchAll(PDO::FETCH_ASSOC) : [];
 $pageTitle = 'Monitoring OLT (HSGQ & Hioso)';
 include __DIR__ . '/../../includes/header.php';
 ?>
@@ -418,7 +442,25 @@ include __DIR__ . '/../../includes/header.php';
                             <tr class="onu-row" data-search="<?= strtolower(htmlspecialchars($u['olt_name'] . ' ' . $u['pon_onu_key'] . ' ' . $u['onu_name'] . ' ' . ($u['alias_name'] ?? '') . ' ' . ($u['alias_id_pel'] ?? '') . ' ' . $u['mac_address'] . ' ' . $u['loss_reason'])) ?>">
                                 <td class="text-nowrap fw-semibold"><?= htmlspecialchars($u['olt_name']) ?></td>
                                 <td class="text-nowrap"><code><?= htmlspecialchars($u['pon_onu_key']) ?></code></td>
-                                <td><span class="fw-bold text-dark"><?= htmlspecialchars(!empty($u['alias_name']) ? $u['alias_name'] : $u['onu_name']) ?></span><?php if (!empty($u['alias_id_pel'])): ?> <span class="badge bg-info text-dark" style="font-size:0.68rem;"><?= htmlspecialchars($u['alias_id_pel']) ?></span><?php endif; ?><?php if (!empty($u['alias_name']) && strcasecmp($u['alias_name'], $u['onu_name']) !== 0 && $u['onu_name'] !== 'NA' && !str_starts_with($u['onu_name'], 'ONU-')): ?><div class="text-muted" style="font-size:0.7rem;">OLT: <?= htmlspecialchars($u['onu_name']) ?></div><?php endif; ?></td>
+                                <td>
+    <?php
+    $isUnnamed = (str_starts_with($u['onu_name'], 'ONU-') || strtoupper($u['onu_name']) === 'NA');
+    $shownName = (!empty($u['alias_name'])) ? $u['alias_name'] : $u['onu_name'];
+    ?>
+    <div class="d-flex align-items-center justify-content-between gap-1">
+        <div>
+            <span class="fw-bold <?= ($isUnnamed && empty($u['alias_name'])) ? 'text-muted' : 'text-dark' ?>"><?= htmlspecialchars($shownName) ?></span>
+            <?php if (!empty($u['alias_id_pel'])): ?>
+                <small class="text-primary ms-1">(<?= htmlspecialchars($u['alias_id_pel']) ?>)</small>
+            <?php endif; ?>
+        </div>
+        <?php if ($canSyncOlt && !empty($u['mac_address'])): ?>
+            <button type="button" class="btn btn-link btn-sm p-0 text-muted" data-bs-toggle="modal" data-bs-target="#aliasModal"
+                    onclick='openAliasModal(<?= json_encode(["mac" => $u["mac_address"], "pon_onu" => $u["pon_onu_key"], "olt_name" => $u["onu_name"], "alias_name" => $u["alias_name"] ?? ""]) ?>)'
+                    title="Ubah / Hubungkan Nama Pelanggan"><i class="fas fa-pen" style="font-size:0.72rem;"></i></button>
+        <?php endif; ?>
+    </div>
+</td>
                                 <td class="text-nowrap font-monospace" style="font-size:0.78rem;"><?= htmlspecialchars($u['mac_address']) ?></td>
                                 <td class="text-center text-nowrap">
                                     <?php if ($u['status'] === 'Online'): ?>
@@ -734,4 +776,47 @@ function submitDeleteOlt() {
 }
 </script>
 
+<?php if ($canSyncOlt): ?>
+<div class="modal fade" id="aliasModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" class="modal-content">
+            <input type="hidden" name="action" value="save_alias">
+            <input type="hidden" name="mac_address" id="alias_mac" value="">
+            <div class="modal-header">
+                <h5 class="modal-title">Set Nama Pelanggan ONU</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="small text-muted mb-2">PON/ONU: <strong id="alias_pon_info">-</strong> | MAC: <code id="alias_mac_info">-</code></div>
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Pilih dari Pelanggan Billing</label>
+                    <select name="pelanggan_id" id="alias_pel_id" class="form-select form-select-sm">
+                        <option value="0">-- Pilih Pelanggan (atau isi manual di bawah) --</option>
+                        <?php foreach ($allCustomers as $cust): ?>
+                            <option value="<?= $cust['id'] ?>"><?= htmlspecialchars($cust['nama_lengkap']) ?> (<?= htmlspecialchars($cust['id_pelanggan']) ?>)</option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Atau Ketik Nama Manual</label>
+                    <input type="text" name="custom_name" id="alias_custom_name" class="form-control form-control-sm" placeholder="Kosongkan semua untuk reset ke nama OLT">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+                <button type="submit" class="btn btn-primary btn-sm">Simpan</button>
+            </div>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
+<script>
+function openAliasModal(d) {
+    document.getElementById('alias_mac').value = d.mac || '';
+    document.getElementById('alias_pon_info').textContent = d.pon_onu || '-';
+    document.getElementById('alias_mac_info').textContent = d.mac || '-';
+    document.getElementById('alias_pel_id').value = '0';
+    document.getElementById('alias_custom_name').value = d.alias_name || '';
+}
+</script>
 <?php include __DIR__ . '/../../includes/footer.php'; ?>
