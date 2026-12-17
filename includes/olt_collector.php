@@ -926,14 +926,18 @@ function deleteOnuFromOlt(PDO $pdo, int $oltOnuRowId): array
             ],
         ]);
 
-        // HSGQ memakai method="set" untuk semua endpoint ?form=delete / ?form=config
+        // Endpoint resmi HSGQ: POST /onu_allow_list dengan method="delete"
+        $macLower = strtolower((string)$row['mac_address']);
+        $onuNum = (int)$row['onu_id'];
         $attempts = [
-            ['/onu_allow_list?form=delete', ['method' => 'set', 'param' => ['port_id' => $portNum, 'onu_id' => (int)$row['onu_id'], 'macaddr' => strtolower((string)$row['mac_address'])]]],
-            ['/onu_allow_list?form=delete', ['method' => 'set', 'param' => ['port_id' => $portNum, 'onu_id' => [(int)$row['onu_id']]]]],
-            ['/onumgmt?form=config', ['method' => 'set', 'param' => ['port_id' => $portNum, 'onu_id' => (int)$row['onu_id'], 'action' => 'delete']]],
+            ['/onu_allow_list', ['method' => 'delete', 'param' => ['port_id' => $portNum, 'onu_id' => $onuNum, 'macaddr' => $macLower]]],
+            ['/onu_allow_list', ['method' => 'delete', 'param' => ['port_id' => $portNum, 'onu_id' => [$onuNum]]]],
+            ['/onu_allow_list?port_id=' . $portNum, ['method' => 'delete', 'param' => ['port_id' => $portNum, 'onu_id' => $onuNum, 'macaddr' => $macLower]]],
+            ['/onumgmt?form=base-info&port_id=' . $portNum, ['method' => 'delete', 'param' => ['port_id' => $portNum, 'onu_id' => $onuNum]]],
         ];
 
-        $dJson = null;
+        $deletedOk = false;
+        $lastErrMsg = 'Gagal menghapus ONU di OLT HSGQ';
         foreach ($attempts as [$delEp, $payloadArr]) {
             $ch2 = curl_init();
             curl_setopt_array($ch2, [
@@ -949,28 +953,33 @@ function deleteOnuFromOlt(PDO $pdo, int $oltOnuRowId): array
             $dResp = curl_exec($ch2);
             curl_close($ch2);
             $tmp = json_decode((string)$dResp, true);
-            if (is_array($tmp) && ((int)($tmp['code'] ?? 0) === 1 || (int)($tmp['code'] ?? -1) === 0)) {
-                $dJson = $tmp;
+            if (is_array($tmp) && (int)($tmp['code'] ?? 0) === 1) {
+                $deletedOk = true;
                 break;
             }
-            if (is_array($tmp)) $dJson = $tmp;
+            if (is_array($tmp) && !empty($tmp['message'])) {
+                $lastErrMsg = trim((string)$tmp['message']) . ' (code ' . ($tmp['code'] ?? '?') . ')';
+            }
         }
 
-        // Save config HSGQ (POST method=set + GET fallback) & logout sesi
-        $ch3 = curl_init();
-        curl_setopt_array($ch3, [
-            CURLOPT_URL => "{$baseUrl}/system?form=save",
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => json_encode(['method' => 'set', 'param' => new stdClass()]),
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 12,
-            CURLOPT_HTTPHEADER => $headers,
-            CURLOPT_FORBID_REUSE => true,
-            CURLOPT_FRESH_CONNECT => true,
-        ]);
-        curl_exec($ch3);
-        curl_close($ch3);
+        if ($deletedOk) {
+            // Save config HSGQ (/system_save & /system?form=save)
+            foreach (['/system_save', '/system?form=save'] as $saveEp) {
+                $ch3 = curl_init();
+                curl_setopt_array($ch3, [
+                    CURLOPT_URL => "{$baseUrl}{$saveEp}",
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_TIMEOUT => 12,
+                    CURLOPT_HTTPHEADER => $headers,
+                    CURLOPT_FORBID_REUSE => true,
+                    CURLOPT_FRESH_CONNECT => true,
+                ]);
+                curl_exec($ch3);
+                curl_close($ch3);
+            }
+        }
 
+        // Selalu logout sesi HSGQ
         $ch4 = curl_init();
         curl_setopt_array($ch4, [
             CURLOPT_URL => "{$baseUrl}/userlogout",
@@ -983,8 +992,8 @@ function deleteOnuFromOlt(PDO $pdo, int $oltOnuRowId): array
         curl_exec($ch4);
         curl_close($ch4);
 
-        if (isset($dJson['code']) && (int)$dJson['code'] !== 0 && (int)$dJson['code'] !== 1) {
-            return ['ok' => false, 'message' => 'Gagal menghapus ONU di OLT HSGQ: ' . ($dJson['message'] ?? 'Error')];
+        if (!$deletedOk) {
+            return ['ok' => false, 'message' => 'Gagal menghapus ONU di OLT HSGQ: ' . $lastErrMsg];
         }
 
         $pdo->prepare("DELETE FROM olt_onus WHERE id = ?")->execute([$oltOnuRowId]);
