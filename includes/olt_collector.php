@@ -547,32 +547,62 @@ function normalizeMacClean(?string $mac): string
     return strlen($clean) === 12 ? $clean : '';
 }
 
+function findBestMacMatch(string $macClean, array $macMap): ?array
+{
+    if (strlen($macClean) !== 12) return null;
+    if (isset($macMap[$macClean])) {
+        return $macMap[$macClean];
+    }
+    // Cek offset MAC WAN vs MAC PON pada OUI vendor yang sama (selisih -16 s.d. +16)
+    $oui = substr($macClean, 0, 6);
+    $nic = hexdec(substr($macClean, 6, 6));
+    $best = null;
+    $bestDiff = 999;
+
+    foreach ($macMap as $candMac => $info) {
+        if (substr($candMac, 0, 6) !== $oui) continue;
+        $candNic = hexdec(substr($candMac, 6, 6));
+        $diff = abs($nic - $candNic);
+        if ($diff > 0 && $diff <= 16 && $diff < $bestDiff) {
+            $bestDiff = $diff;
+            $best = $info;
+        }
+    }
+    return $best;
+}
+
 function autoMatchOnuCustomers(PDO $pdo): array
 {
     ensureOltTables($pdo);
-    $customers = $pdo->query("SELECT id, id_pelanggan, nama_lengkap, serial_number, genieacs_device_id FROM pelanggan")->fetchAll(PDO::FETCH_ASSOC);
+    $customers = $pdo->query("SELECT id, id_pelanggan, nama_lengkap, ip_address, serial_number, genieacs_device_id FROM pelanggan")->fetchAll(PDO::FETCH_ASSOC);
     $custByIdPel = [];
-    $custByMac = [];
+    $custByIp = [];
+    $macMap = [];
 
     foreach ($customers as $c) {
         $idPel = strtolower(trim((string)($c['id_pelanggan'] ?? '')));
         if ($idPel !== '') $custByIdPel[$idPel] = $c;
+
+        $ip = trim((string)($c['ip_address'] ?? ''));
+        if ($ip !== '') $custByIp[$ip] = $c;
+
         foreach ([$c['serial_number'] ?? '', $c['genieacs_device_id'] ?? ''] as $field) {
             if (preg_match('/([0-9A-Fa-f]{2}[:\-]?){5}[0-9A-Fa-f]{2}/', (string)$field, $mm)) {
                 $mc = normalizeMacClean($mm[0]);
-                if ($mc !== '') $custByMac[$mc] = $c;
+                if ($mc !== '') {
+                    $macMap[$mc] = ['cust' => $c, 'username' => $idPel, 'source' => 'DB Pelanggan'];
+                }
             }
         }
     }
 
-    $macToUser = [];
-
+    // 1. Tarik dari GenieACS NBI
     if (file_exists(__DIR__ . '/genieacs_functions.php')) {
         try {
             require_once __DIR__ . '/genieacs_functions.php';
             if (function_exists('getGenieACSDevices')) {
                 $gRes = getGenieACSDevices(1000);
-                $devices = $gRes['devices'] ?? $gRes['data'] ?? (is_array($gRes) ? $gRes : []);
+                $devices = $gRes['data'] ?? $gRes['devices'] ?? (is_array($gRes) ? $gRes : []);
                 foreach ((array)$devices as $dev) {
                     if (!is_array($dev)) continue;
                     $devId = (string)($dev['_id'] ?? '');
@@ -581,28 +611,58 @@ function autoMatchOnuCustomers(PDO $pdo): array
                         ?? $dev['InternetGatewayDevice']['LANDevice']['1']['LANHostConfigManagement']['Username']['_value']
                         ?? $dev['VirtualParameters']['pppoeUsername']['_value'] ?? ''
                     )));
-                    if ($pppoeUser !== '' && preg_match('/([0-9A-Fa-f]{12})/', str_replace([':', '-'], '', $devId), $dm)) {
-                        $macToUser[strtoupper($dm[1])] = ['username' => $pppoeUser, 'source' => 'GenieACS'];
+                    if ($pppoeUser === '') continue;
+
+                    $cleanId = preg_replace('/[^0-9A-Fa-f]/', '', $devId);
+                    if (strlen($cleanId) >= 12) {
+                        $mc = strtoupper(substr($cleanId, -12));
+                        $macMap[$mc] = [
+                            'cust' => $custByIdPel[$pppoeUser] ?? null,
+                            'username' => $pppoeUser,
+                            'source' => 'GenieACS',
+                        ];
                     }
                 }
             }
         } catch (Throwable $e) {}
     }
 
-    if (file_exists(__DIR__ . '/routeros_api.class.php')) {
+    // 2. Tarik dari Mikrotik Active PPPoE (caller-id = MAC ONT) & IP ARP
+    $apiFile = file_exists(__DIR__ . '/routeros_api_new.php') ? __DIR__ . '/routeros_api_new.php' : __DIR__ . '/routeros_api.class.php';
+    if (file_exists($apiFile)) {
         try {
-            require_once __DIR__ . '/routeros_api.class.php';
-            foreach ($pdo->query("SELECT * FROM routers WHERE is_active = 1")->fetchAll(PDO::FETCH_ASSOC) as $rt) {
+            require_once $apiFile;
+            $routers = $pdo->query("SELECT * FROM routers WHERE status = 'active'")->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($routers as $rt) {
                 $api = new RouterosAPI();
                 $api->debug = false;
-                $api->timeout = 3;
+                $api->timeout = 4;
                 $api->attempts = 1;
-                if ($api->connect($rt['ip_address'], $rt['username'], $rt['password'], (int)($rt['port'] ?: 8728))) {
-                    foreach ((array)$api->comm('/ppp/active/print') as $act) {
+                $port = (int)($rt['port_api'] ?? 8728);
+                if ($api->connect($rt['ip_address'], $rt['username'], $rt['password'], $port)) {
+                    $actives = $api->comm('/ppp/active/print');
+                    foreach ((array)$actives as $act) {
                         $uName = strtolower(trim((string)($act['name'] ?? '')));
                         $caller = normalizeMacClean($act['caller-id'] ?? '');
                         if ($uName !== '' && $caller !== '') {
-                            $macToUser[$caller] = ['username' => $uName, 'source' => 'Mikrotik PPPoE'];
+                            $macMap[$caller] = [
+                                'cust' => $custByIdPel[$uName] ?? null,
+                                'username' => $uName,
+                                'source' => 'Mikrotik PPPoE',
+                            ];
+                        }
+                    }
+                    $arps = $api->comm('/ip/arp/print');
+                    foreach ((array)$arps as $arp) {
+                        $arpIp = trim((string)($arp['address'] ?? ''));
+                        $arpMac = normalizeMacClean($arp['mac-address'] ?? '');
+                        if ($arpIp !== '' && $arpMac !== '' && isset($custByIp[$arpIp]) && !isset($macMap[$arpMac])) {
+                            $c = $custByIp[$arpIp];
+                            $macMap[$arpMac] = [
+                                'cust' => $c,
+                                'username' => strtolower((string)$c['id_pelanggan']),
+                                'source' => 'Mikrotik ARP',
+                            ];
                         }
                     }
                     $api->disconnect();
@@ -611,50 +671,45 @@ function autoMatchOnuCustomers(PDO $pdo): array
         } catch (Throwable $e) {}
     }
 
-    $onus = $pdo->query("SELECT mac_address FROM olt_onus WHERE mac_address != ''")->fetchAll(PDO::FETCH_COLUMN);
+    $onus = $pdo->query("SELECT mac_address, onu_name FROM olt_onus WHERE mac_address != ''")->fetchAll(PDO::FETCH_ASSOC);
     $manualSet = array_flip($pdo->query("SELECT mac_clean FROM olt_onu_aliases WHERE match_source = 'manual'")->fetchAll(PDO::FETCH_COLUMN));
-    $upsert = $pdo->prepare("INSERT INTO olt_onu_aliases (mac_clean, pelanggan_id, id_pelanggan, custom_name, match_source, updated_at) VALUES (?, ?, ?, ?, ?, NOW()) ON DUPLICATE KEY UPDATE pelanggan_id=VALUES(pelanggan_id), id_pelanggan=VALUES(id_pelanggan), custom_name=VALUES(custom_name), match_source=VALUES(match_source), updated_at=NOW()");
+    $upsert = $pdo->prepare("
+        INSERT INTO olt_onu_aliases (mac_clean, pelanggan_id, id_pelanggan, custom_name, match_source, updated_at)
+        VALUES (?, ?, ?, ?, ?, NOW())
+        ON DUPLICATE KEY UPDATE
+            pelanggan_id = VALUES(pelanggan_id),
+            id_pelanggan = VALUES(id_pelanggan),
+            custom_name = VALUES(custom_name),
+            match_source = VALUES(match_source),
+            updated_at = NOW()
+    ");
 
     $matched = 0;
-    foreach ($onus as $rawMac) {
-        $mc = normalizeMacClean($rawMac);
+    $matchedNa = 0;
+    foreach ($onus as $row) {
+        $mc = normalizeMacClean($row['mac_address']);
         if ($mc === '' || isset($manualSet[$mc])) continue;
-        if (isset($custByMac[$mc])) {
-            $c = $custByMac[$mc];
-            $upsert->execute([$mc, $c['id'], $c['id_pelanggan'], $c['nama_lengkap'], 'DB Pelanggan']);
+
+        $hit = findBestMacMatch($mc, $macMap);
+        if (!$hit) continue;
+
+        $isNa = (strtoupper(trim($row['onu_name'])) === 'NA' || str_starts_with($row['onu_name'], 'ONU-'));
+        if (!empty($hit['cust'])) {
+            $c = $hit['cust'];
+            $upsert->execute([$mc, $c['id'], $c['id_pelanggan'], $c['nama_lengkap'], $hit['source']]);
             $matched++;
-        } elseif (isset($macToUser[$mc])) {
-            $uKey = $macToUser[$mc]['username'];
-            if (isset($custByIdPel[$uKey])) {
-                $c = $custByIdPel[$uKey];
-                $upsert->execute([$mc, $c['id'], $c['id_pelanggan'], $c['nama_lengkap'], $macToUser[$mc]['source']]);
-            } else {
-                $upsert->execute([$mc, null, $uKey, strtoupper($uKey), $macToUser[$mc]['source']]);
-            }
+            if ($isNa) $matchedNa++;
+        } elseif (!empty($hit['username'])) {
+            $upsert->execute([$mc, null, $hit['username'], strtoupper($hit['username']), $hit['source']]);
             $matched++;
-        }
-    }
-    // Tahap tambahan: cocokkan nama ONU (misal SUMINEM_SDD) ke nama_lengkap pelanggan
-    $allRows = $pdo->query("SELECT mac_address, onu_name FROM olt_onus WHERE mac_address != ''")->fetchAll(PDO::FETCH_ASSOC);
-    $alreadyMapped = array_flip($pdo->query("SELECT mac_clean FROM olt_onu_aliases")->fetchAll(PDO::FETCH_COLUMN));
-    foreach ($allRows as $r) {
-        $mc = normalizeMacClean($r['mac_address']);
-        if ($mc === '' || isset($alreadyMapped[$mc])) continue;
-        $rawName = trim((string)$r['onu_name']);
-        if ($rawName === '' || strtoupper($rawName) === 'NA' || str_starts_with($rawName, 'ONU-')) continue;
-        $cleanOlt = strtolower(trim(preg_replace('/[^a-zA-Z0-9]+/', ' ', $rawName)));
-        $firstWord = explode(' ', $cleanOlt)[0] ?? '';
-        if (strlen($firstWord) < 4) continue;
-        foreach ($customers as $cust) {
-            $cleanCust = strtolower(trim(preg_replace('/[^a-zA-Z0-9]+/', ' ', (string)$cust['nama_lengkap'])));
-            if ($cleanCust !== '' && (str_contains($cleanCust, $cleanOlt) || str_contains($cleanOlt, $cleanCust))) {
-                $upsert->execute([$mc, $cust['id'], $cust['id_pelanggan'], $cust['nama_lengkap'], 'Nama OLT']);
-                $alreadyMapped[$mc] = true;
-                $matched++;
-                break;
-            }
+            if ($isNa) $matchedNa++;
         }
     }
 
-    return ['matched' => $matched, 'total_onus' => count($onus)];
+    return [
+        'total_onus' => count($onus),
+        'mac_sources_loaded' => count($macMap),
+        'matched_total' => $matched,
+        'matched_tanpa_nama_na' => $matchedNa,
+    ];
 }
