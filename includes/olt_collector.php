@@ -885,35 +885,61 @@ function deleteOnuFromOlt(PDO $pdo, int $oltOnuRowId): array
             'message' => "ONU {$ponOnuKey} ({$row['mac_address']}) dihapus dari {$row['olt_name']}{$savedNote}."
         ];
     } elseif ($row['brand'] === 'hsgq') {
-        $loginPayload = json_encode([
-            'method' => 'set',
-            'param' => ['name' => $user, 'key' => md5("{$user}:{$pass}"), 'captcha_v' => '', 'captcha_f' => ''],
-        ]);
-        $ch = curl_init();
-        curl_setopt_array($ch, [
-            CURLOPT_URL => "{$baseUrl}/userlogin?form=login",
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => $loginPayload,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HEADER => true,
-            CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_TIMEOUT => 12,
-            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Connection: close'],
-            CURLOPT_FORBID_REUSE => true,
-            CURLOPT_FRESH_CONNECT => true,
-        ]);
-        $loginResp = curl_exec($ch);
-        $hSize = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
-        curl_close($ch);
+        $tryHsgqLogin = function (string $keyHash) use ($baseUrl, $user): array {
+            $loginPayload = json_encode([
+                'method' => 'set',
+                'param' => ['name' => $user, 'key' => $keyHash, 'captcha_v' => '', 'captcha_f' => ''],
+            ]);
+            $ch = curl_init();
+            curl_setopt_array($ch, [
+                CURLOPT_URL => "{$baseUrl}/userlogin?form=login",
+                CURLOPT_POST => true,
+                CURLOPT_POSTFIELDS => $loginPayload,
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_HEADER => true,
+                CURLOPT_CONNECTTIMEOUT => 5,
+                CURLOPT_TIMEOUT => 12,
+                CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Connection: close'],
+                CURLOPT_FORBID_REUSE => true,
+                CURLOPT_FRESH_CONNECT => true,
+            ]);
+            $loginResp = curl_exec($ch);
+            $hSize = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
+            $cErr = curl_error($ch);
+            curl_close($ch);
 
-        $rawH = substr((string)$loginResp, 0, $hSize);
-        $token = '';
-        if (preg_match('/X-Token:\s*([^\r\n]+)/i', $rawH, $tm)) {
-            $token = trim($tm[1]);
+            if ($loginResp === false) {
+                return ['ok' => false, 'code' => 0, 'msg' => $cErr ?: 'Timeout'];
+            }
+            $rawH = substr((string)$loginResp, 0, $hSize);
+            $rawB = substr((string)$loginResp, $hSize);
+            $j = json_decode($rawB, true);
+            $tok = '';
+            if (preg_match('/X-Token:\s*([^\r\n]+)/i', $rawH, $tm)) {
+                $tok = trim($tm[1]);
+            }
+            if ((int)($j['code'] ?? 0) === 1 && $tok !== '') {
+                return ['ok' => true, 'token' => $tok];
+            }
+            return [
+                'ok' => false,
+                'code' => (int)($j['code'] ?? 0),
+                'msg' => trim((string)($j['message'] ?? 'Login gagal')),
+            ];
+        };
+
+        $lRes = $tryHsgqLogin(md5("{$user}:{$pass}"));
+        if (!$lRes['ok'] && ($lRes['code'] ?? 0) === 4027) {
+            $lRes = $tryHsgqLogin(md5($pass));
         }
-        if ($token === '') {
-            return ['ok' => false, 'message' => 'Login ke OLT HSGQ gagal saat proses hapus ONU.'];
+        if (!$lRes['ok'] && ($lRes['code'] ?? 0) === 4028) {
+            sleep(3);
+            $lRes = $tryHsgqLogin(md5("{$user}:{$pass}"));
         }
+        if (!$lRes['ok']) {
+            return ['ok' => false, 'message' => 'Login ke OLT HSGQ gagal: ' . ($lRes['msg'] ?? 'Unknown') . ' (code ' . ($lRes['code'] ?? 0) . ')'];
+        }
+        $token = $lRes['token'];
 
         $headers = ['Content-Type: application/json', 'X-Token: ' . $token, 'Connection: close'];
         $portNum = (int)preg_replace('/^0\//', '', $ponPort);
