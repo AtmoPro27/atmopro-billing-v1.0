@@ -111,6 +111,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->prepare("DELETE FROM olts WHERE id = ?")->execute([$id]);
             $flashMsg = "Data OLT berhasil dihapus.";
         }
+    } elseif ($action === 'delete_onu' && $canSyncOlt) {
+        $onuRowId = (int)($_POST['onu_row_id'] ?? 0);
+        if ($onuRowId > 0) {
+            $delRes = deleteOnuFromOlt($pdo, $onuRowId);
+            $flashMsg = $delRes['message'];
+            $flashType = $delRes['ok'] ? 'success' : 'danger';
+        }
     } elseif ($action === 'save_alias' && $canSyncOlt) {
         $macClean = normalizeMacClean($_POST['mac_address'] ?? '');
         $customName = trim((string)($_POST['custom_name'] ?? ''));
@@ -415,12 +422,13 @@ include __DIR__ . '/../../includes/header.php';
                         <th class="text-end">Jarak</th>
                         <th>Keterangan / Loss Reason</th>
                         <th>Waktu Offline / Online</th>
+                        <?php if ($canSyncOlt): ?><th class="text-center">Aksi</th><?php endif; ?>
                     </tr>
                 </thead>
                 <tbody id="onuTableBody">
                     <?php if (empty($onus)): ?>
                         <tr id="emptyDbRow">
-                            <td colspan="10" class="text-center py-4 text-muted">Belum ada data ONU yang sesuai filter.</td>
+                            <td colspan="11" class="text-center py-4 text-muted">Belum ada data ONU yang sesuai filter.</td>
                         </tr>
                     <?php else: ?>
                         <?php foreach ($onus as $u): ?>
@@ -484,10 +492,28 @@ include __DIR__ . '/../../includes/header.php';
                                         Down: <?= htmlspecialchars($u['last_offline_time'] ?: '-') ?>
                                     <?php endif; ?>
                                 </td>
+                                <?php if ($canSyncOlt): ?>
+                                    <td class="text-center text-nowrap">
+                                        <?php if ($u['status'] !== 'Online'): ?>
+                                            <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2"
+                                                    onclick='confirmDeleteOnu(<?= json_encode([
+                                                        "id" => $u["id"],
+                                                        "olt" => $u["olt_name"],
+                                                        "pon" => $u["pon_onu_key"],
+                                                        "name" => $shownName,
+                                                        "mac" => $u["mac_address"],
+                                                    ]) ?>)' title="Hapus ONT dari OLT & Save Config">
+                                                <i class="fas fa-trash-alt" style="font-size:0.75rem;"></i>
+                                            </button>
+                                        <?php else: ?>
+                                            <span class="text-muted" style="font-size:0.72rem;" title="ONT aktif Online tidak bisa dihapus">-</span>
+                                        <?php endif; ?>
+                                    </td>
+                                <?php endif; ?>
                             </tr>
                         <?php endforeach; ?>
                         <tr id="noSearchMatchRow" style="display:none;">
-                            <td colspan="10" class="text-center py-4 text-muted">Tidak ditemukan ONU yang cocok dengan kata kunci pencarian.</td>
+                            <td colspan="11" class="text-center py-4 text-muted">Tidak ditemukan ONU yang cocok dengan kata kunci pencarian.</td>
                         </tr>
                     <?php endif; ?>
                 </tbody>
@@ -819,4 +845,24 @@ function openAliasModal(d) {
     document.getElementById('alias_custom_name').value = d.alias_name || '';
 }
 </script>
+<?php if ($canSyncOlt): ?>
+<form method="POST" id="deleteOnuForm" style="display:none;">
+    <input type="hidden" name="action" value="delete_onu">
+    <input type="hidden" name="onu_row_id" id="delete_onu_row_id" value="0">
+</form>
+<script>
+function confirmDeleteOnu(d) {
+    const msg = "HAPUS ONT DARI OLT & SAVE CONFIG?\n\n"
+        + "OLT : " + d.olt + "\n"
+        + "PON : " + d.pon + "\n"
+        + "Nama: " + d.name + "\n"
+        + "MAC : " + d.mac + "\n\n"
+        + "ONT akan dihapus permanen dari port PON OLT agar kuota PON kembali lega.";
+    if (confirm(msg)) {
+        document.getElementById('delete_onu_row_id').value = d.id;
+        document.getElementById('deleteOnuForm').submit();
+    }
+}
+</script>
+<?php endif; ?>
 <?php include __DIR__ . '/../../includes/footer.php'; ?>
