@@ -885,7 +885,6 @@ function deleteOnuFromOlt(PDO $pdo, int $oltOnuRowId): array
             'message' => "ONU {$ponOnuKey} ({$row['mac_address']}) dihapus dari {$row['olt_name']}{$savedNote}."
         ];
     } elseif ($row['brand'] === 'hsgq') {
-        $cookieFile = tempnam(sys_get_temp_dir(), 'hsgq_del_');
         $loginPayload = json_encode([
             'method' => 'set',
             'param' => ['name' => $user, 'key' => md5("{$user}:{$pass}"), 'captcha_v' => '', 'captcha_f' => ''],
@@ -899,20 +898,24 @@ function deleteOnuFromOlt(PDO $pdo, int $oltOnuRowId): array
             CURLOPT_HEADER => true,
             CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_TIMEOUT => 12,
-            CURLOPT_COOKIEJAR => $cookieFile,
-            CURLOPT_COOKIEFILE => $cookieFile,
-            CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Connection: close'],
+            CURLOPT_FORBID_REUSE => true,
+            CURLOPT_FRESH_CONNECT => true,
         ]);
         $loginResp = curl_exec($ch);
+        $hSize = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
         curl_close($ch);
 
+        $rawH = substr((string)$loginResp, 0, $hSize);
         $token = '';
-        if (preg_match('/X-Token:\s*([^\r\n]+)/i', (string)$loginResp, $tm)) {
+        if (preg_match('/X-Token:\s*([^\r\n]+)/i', $rawH, $tm)) {
             $token = trim($tm[1]);
         }
-        $headers = ['Content-Type: application/json'];
-        if ($token !== '') $headers[] = 'X-Token: ' . $token;
+        if ($token === '') {
+            return ['ok' => false, 'message' => 'Login ke OLT HSGQ gagal saat proses hapus ONU.'];
+        }
 
+        $headers = ['Content-Type: application/json', 'X-Token: ' . $token, 'Connection: close'];
         $portNum = (int)preg_replace('/^0\//', '', $ponPort);
         $delPayload = json_encode([
             'method' => 'delete',
@@ -922,32 +925,56 @@ function deleteOnuFromOlt(PDO $pdo, int $oltOnuRowId): array
                 'macaddr' => strtolower((string)$row['mac_address']),
             ],
         ]);
-        $ch2 = curl_init();
-        curl_setopt_array($ch2, [
-            CURLOPT_URL => "{$baseUrl}/onumgmt?form=config",
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => $delPayload,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 12,
-            CURLOPT_COOKIEFILE => $cookieFile,
-            CURLOPT_HTTPHEADER => $headers,
-        ]);
-        $dResp = curl_exec($ch2);
-        curl_close($ch2);
 
+        // Coba /onu_allow_list?form=delete dulu, fallback ke /onumgmt?form=config
+        $dJson = null;
+        foreach (['/onu_allow_list?form=delete', '/onumgmt?form=config'] as $delEp) {
+            $ch2 = curl_init();
+            curl_setopt_array($ch2, [
+                CURLOPT_URL => "{$baseUrl}{$delEp}",
+                CURLOPT_POST => true,
+                CURLOPT_POSTFIELDS => $delPayload,
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT => 12,
+                CURLOPT_HTTPHEADER => $headers,
+                CURLOPT_FORBID_REUSE => true,
+                CURLOPT_FRESH_CONNECT => true,
+            ]);
+            $dResp = curl_exec($ch2);
+            curl_close($ch2);
+            $tmp = json_decode((string)$dResp, true);
+            if (is_array($tmp) && ((int)($tmp['code'] ?? 0) === 1 || (int)($tmp['code'] ?? -1) === 0)) {
+                $dJson = $tmp;
+                break;
+            }
+            if (is_array($tmp)) $dJson = $tmp;
+        }
+
+        // Save config & logout sesi HSGQ
         $ch3 = curl_init();
         curl_setopt_array($ch3, [
             CURLOPT_URL => "{$baseUrl}/system?form=save",
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 12,
-            CURLOPT_COOKIEFILE => $cookieFile,
             CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_FORBID_REUSE => true,
+            CURLOPT_FRESH_CONNECT => true,
         ]);
         curl_exec($ch3);
         curl_close($ch3);
-        @unlink($cookieFile);
 
-        $dJson = json_decode((string)$dResp, true);
+        $ch4 = curl_init();
+        curl_setopt_array($ch4, [
+            CURLOPT_URL => "{$baseUrl}/userlogout",
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 5,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_FORBID_REUSE => true,
+            CURLOPT_FRESH_CONNECT => true,
+        ]);
+        curl_exec($ch4);
+        curl_close($ch4);
+
         if (isset($dJson['code']) && (int)$dJson['code'] !== 0 && (int)$dJson['code'] !== 1) {
             return ['ok' => false, 'message' => 'Gagal menghapus ONU di OLT HSGQ: ' . ($dJson['message'] ?? 'Error')];
         }
@@ -960,7 +987,7 @@ function deleteOnuFromOlt(PDO $pdo, int $oltOnuRowId): array
 
         return [
             'ok' => true,
-            'message' => "ONU {$ponOnuKey} dihapus dari {$row['olt_name']} & Save Config berhasil."
+            'message' => "ONU {$ponOnuKey} ({$row['mac_address']}) dihapus dari {$row['olt_name']} & Save Config berhasil."
         ];
     }
 
