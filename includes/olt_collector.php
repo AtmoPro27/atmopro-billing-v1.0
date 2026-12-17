@@ -952,57 +952,51 @@ function deleteOnuFromOlt(PDO $pdo, int $oltOnuRowId): array
             ],
         ]);
 
-        // Endpoint resmi HSGQ: POST /onu_allow_list dengan method="delete"
+        // Endpoint resmi asli dari bundel JS HSGQ: POST /onu_allow_list?form=onucfg
         $macLower = strtolower((string)$row['mac_address']);
         $onuNum = (int)$row['onu_id'];
-        $attempts = [
-            ['/onu_allow_list', ['method' => 'delete', 'param' => ['port_id' => $portNum, 'onu_id' => $onuNum, 'macaddr' => $macLower]]],
-            ['/onu_allow_list', ['method' => 'delete', 'param' => ['port_id' => $portNum, 'onu_id' => [$onuNum]]]],
-            ['/onu_allow_list?port_id=' . $portNum, ['method' => 'delete', 'param' => ['port_id' => $portNum, 'onu_id' => $onuNum, 'macaddr' => $macLower]]],
-            ['/onumgmt?form=base-info&port_id=' . $portNum, ['method' => 'delete', 'param' => ['port_id' => $portNum, 'onu_id' => $onuNum]]],
+        $payloadArr = [
+            'method' => 'delete',
+            'param' => [
+                'port_id' => (int)$portNum,
+                'onu_id' => $onuNum,
+                'macaddr' => $macLower,
+            ],
         ];
 
-        $deletedOk = false;
-        $lastErrMsg = 'Gagal menghapus ONU di OLT HSGQ';
-        foreach ($attempts as [$delEp, $payloadArr]) {
-            $ch2 = curl_init();
-            curl_setopt_array($ch2, [
-                CURLOPT_URL => "{$baseUrl}{$delEp}",
-                CURLOPT_POST => true,
-                CURLOPT_POSTFIELDS => json_encode($payloadArr),
+        $ch2 = curl_init();
+        curl_setopt_array($ch2, [
+            CURLOPT_URL => "{$baseUrl}/onu_allow_list?form=onucfg",
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode($payloadArr),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 12,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_FORBID_REUSE => true,
+            CURLOPT_FRESH_CONNECT => true,
+        ]);
+        $dResp = curl_exec($ch2);
+        curl_close($ch2);
+
+        $tmp = json_decode((string)$dResp, true);
+        $deletedOk = (is_array($tmp) && (int)($tmp['code'] ?? 0) === 1);
+        $lastErrMsg = (is_array($tmp) && !empty($tmp['message']))
+            ? trim((string)$tmp['message']) . ' (code ' . ($tmp['code'] ?? '?') . ')'
+            : 'Respon tidak valid dari OLT HSGQ';
+
+        if ($deletedOk) {
+            // Save config resmi HSGQ: GET /system_save
+            $ch3 = curl_init();
+            curl_setopt_array($ch3, [
+                CURLOPT_URL => "{$baseUrl}/system_save",
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_TIMEOUT => 12,
                 CURLOPT_HTTPHEADER => $headers,
                 CURLOPT_FORBID_REUSE => true,
                 CURLOPT_FRESH_CONNECT => true,
             ]);
-            $dResp = curl_exec($ch2);
-            curl_close($ch2);
-            $tmp = json_decode((string)$dResp, true);
-            if (is_array($tmp) && (int)($tmp['code'] ?? 0) === 1) {
-                $deletedOk = true;
-                break;
-            }
-            if (is_array($tmp) && !empty($tmp['message'])) {
-                $lastErrMsg = trim((string)$tmp['message']) . ' (code ' . ($tmp['code'] ?? '?') . ')';
-            }
-        }
-
-        if ($deletedOk) {
-            // Save config HSGQ (/system_save & /system?form=save)
-            foreach (['/system_save', '/system?form=save'] as $saveEp) {
-                $ch3 = curl_init();
-                curl_setopt_array($ch3, [
-                    CURLOPT_URL => "{$baseUrl}{$saveEp}",
-                    CURLOPT_RETURNTRANSFER => true,
-                    CURLOPT_TIMEOUT => 12,
-                    CURLOPT_HTTPHEADER => $headers,
-                    CURLOPT_FORBID_REUSE => true,
-                    CURLOPT_FRESH_CONNECT => true,
-                ]);
-                curl_exec($ch3);
-                curl_close($ch3);
-            }
+            curl_exec($ch3);
+            curl_close($ch3);
         }
 
         // Selalu logout sesi HSGQ
