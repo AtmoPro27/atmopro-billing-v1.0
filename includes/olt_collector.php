@@ -49,6 +49,7 @@ function ensureOltTables(PDO $pdo): void
             KEY idx_loss_cat (loss_category)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     ");
+    try { $pdo->exec("ALTER TABLE olt_onus ADD COLUMN offline_since DATETIME DEFAULT NULL AFTER uptime_seconds"); } catch (Throwable $e) {}
 
     $pdo->exec("CREATE TABLE IF NOT EXISTS olt_onu_aliases (id INT AUTO_INCREMENT PRIMARY KEY, mac_clean VARCHAR(20) NOT NULL UNIQUE, pelanggan_id INT DEFAULT NULL, id_pelanggan VARCHAR(64) DEFAULT NULL, custom_name VARCHAR(150) NOT NULL, match_source VARCHAR(50) DEFAULT 'manual', updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 }
