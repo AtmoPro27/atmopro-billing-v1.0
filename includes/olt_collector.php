@@ -966,3 +966,108 @@ function deleteOnuFromOlt(PDO $pdo, int $oltOnuRowId): array
 
     return ['ok' => false, 'message' => 'Tipe OLT tidak didukung.'];
 }
+
+
+function syncOltDevices(PDO $pdo, ?int $oltId = null): array
+{
+    ensureOltTables($pdo);
+
+    if ($oltId !== null) {
+        $stmt = $pdo->prepare("SELECT * FROM olts WHERE id = ? AND is_active = 1");
+        $stmt->execute([$oltId]);
+        $olts = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    } else {
+        $olts = $pdo->query("SELECT * FROM olts WHERE is_active = 1 ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    $summary = ['total_olts' => count($olts), 'success' => 0, 'failed' => 0, 'details' => []];
+
+    foreach ($olts as $olt) {
+        $res = $olt['brand'] === 'hsgq' ? fetchHsgqOnus($olt) : fetchHiosoOnus($olt);
+
+        if (!$res['ok']) {
+            $upd = $pdo->prepare("UPDATE olts SET last_sync_at = NOW(), last_status = 'error', last_error = ? WHERE id = ?");
+            $upd->execute([$res['error'], $olt['id']]);
+            $summary['failed']++;
+            $summary['details'][] = "{$olt['name']}: Gagal ({$res['error']})";
+            continue;
+        }
+
+        $pdo->beginTransaction();
+        try {
+            $seenKeys = [];
+            $upsert = $pdo->prepare("
+                INSERT INTO olt_onus (
+                    olt_id, pon_port, onu_id, pon_onu_key, onu_name, mac_address, status,
+                    rx_power, rx_numeric, tx_power, temperature, distance_m,
+                    loss_reason, loss_category, last_online_time, last_offline_time, uptime_seconds, offline_since, updated_at
+                ) VALUES (
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(? = 'Online', NULL, NOW()), NOW()
+                )
+                ON DUPLICATE KEY UPDATE
+                    pon_port = VALUES(pon_port),
+                    onu_id = VALUES(onu_id),
+                    onu_name = VALUES(onu_name),
+                    mac_address = VALUES(mac_address),
+                    status = VALUES(status),
+                    rx_power = VALUES(rx_power),
+                    rx_numeric = VALUES(rx_numeric),
+                    tx_power = VALUES(tx_power),
+                    temperature = VALUES(temperature),
+                    distance_m = VALUES(distance_m),
+                    loss_reason = VALUES(loss_reason),
+                    loss_category = VALUES(loss_category),
+                    last_online_time = VALUES(last_online_time),
+                    last_offline_time = VALUES(last_offline_time),
+                    uptime_seconds = VALUES(uptime_seconds),
+                    offline_since = IF(VALUES(status) = 'Online', NULL, COALESCE(offline_since, NOW())),
+                    updated_at = NOW()
+            ");
+
+            foreach ($res['onus'] as $onu) {
+                $seenKeys[] = $onu['pon_onu_key'];
+                $upsert->execute([
+                    $olt['id'],
+                    $onu['pon_port'],
+                    $onu['onu_id'],
+                    $onu['pon_onu_key'],
+                    $onu['onu_name'],
+                    $onu['mac_address'],
+                    $onu['status'],
+                    $onu['rx_power'],
+                    $onu['rx_numeric'],
+                    $onu['tx_power'],
+                    $onu['temperature'],
+                    $onu['distance_m'],
+                    $onu['loss_reason'],
+                    $onu['loss_category'],
+                    $onu['last_online_time'],
+                    $onu['last_offline_time'],
+                    $onu['uptime_seconds'],
+                    $onu['status'],
+                ]);
+            }
+
+            if (!empty($seenKeys)) {
+                $placeholders = implode(',', array_fill(0, count($seenKeys), '?'));
+                $delStmt = $pdo->prepare("DELETE FROM olt_onus WHERE olt_id = ? AND pon_onu_key NOT IN ({$placeholders})");
+                $delStmt->execute(array_merge([$olt['id']], $seenKeys));
+            }
+
+            $upd = $pdo->prepare("UPDATE olts SET last_sync_at = NOW(), last_status = 'ok', last_error = NULL WHERE id = ?");
+            $upd->execute([$olt['id']]);
+            $pdo->commit();
+
+            $summary['success']++;
+            $summary['details'][] = "{$olt['name']}: " . count($res['onus']) . " ONU tersinkron";
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            $upd = $pdo->prepare("UPDATE olts SET last_sync_at = NOW(), last_status = 'error', last_error = ? WHERE id = ?");
+            $upd->execute([$e->getMessage(), $olt['id']]);
+            $summary['failed']++;
+            $summary['details'][] = "{$olt['name']}: DB Error ({$e->getMessage()})";
+        }
+    }
+
+    return $summary;
+}
