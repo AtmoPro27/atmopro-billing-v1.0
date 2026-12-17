@@ -14,6 +14,7 @@ try {
     $pdo = Database::getInstance()->getConnection();
     $syncRes = syncOltDevices($pdo);
     $matchRes = autoMatchOnuCustomers($pdo);
+    $cleanRes = cleanupStaleOnus($pdo, 15);
 
     // Pertahankan tampilan bersih: hapus auto-alias untuk ONU yang sudah punya nama di OLT
     $pdo->exec("
@@ -25,12 +26,13 @@ try {
     ");
 
     $logLine = sprintf(
-        "[%s] OLT SYNC: ok=%d/%d | matched_na=%d | %s\n",
+        "[%s] OLT SYNC: ok=%d/%d | matched_na=%d | auto_deleted_15d=%d | %s\n",
         date('Y-m-d H:i:s'),
         $syncRes['success'],
         $syncRes['total_olts'],
         $matchRes['matched_tanpa_nama_na'],
-        implode('; ', $syncRes['details'])
+        $cleanRes['deleted_count'],
+        implode('; ', array_merge($syncRes['details'], $cleanRes['deleted']))
     );
     @file_put_contents(__DIR__ . '/../logs/sync_olt.log', $logLine, FILE_APPEND);
     echo $logLine;

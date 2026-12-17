@@ -42,6 +42,7 @@ function ensureOltTables(PDO $pdo): void
             last_online_time VARCHAR(32) DEFAULT '',
             last_offline_time VARCHAR(32) DEFAULT '',
             uptime_seconds BIGINT DEFAULT 0,
+            offline_since DATETIME DEFAULT NULL,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             UNIQUE KEY uniq_olt_onu (olt_id, pon_onu_key),
             KEY idx_olt_status (olt_id, status),
@@ -482,9 +483,9 @@ function syncOltDevices(PDO $pdo, ?int $oltId = null): array
                 INSERT INTO olt_onus (
                     olt_id, pon_port, onu_id, pon_onu_key, onu_name, mac_address, status,
                     rx_power, rx_numeric, tx_power, temperature, distance_m,
-                    loss_reason, loss_category, last_online_time, last_offline_time, uptime_seconds, updated_at
+                    loss_reason, loss_category, last_online_time, last_offline_time, uptime_seconds, offline_since, updated_at
                 ) VALUES (
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW()
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(? = 'Online', NULL, NOW()), NOW()
                 )
                 ON DUPLICATE KEY UPDATE
                     pon_port = VALUES(pon_port),
@@ -502,6 +503,7 @@ function syncOltDevices(PDO $pdo, ?int $oltId = null): array
                     last_online_time = VALUES(last_online_time),
                     last_offline_time = VALUES(last_offline_time),
                     uptime_seconds = VALUES(uptime_seconds),
+                    offline_since = IF(VALUES(status) = 'Online', NULL, COALESCE(offline_since, NOW())),
                     updated_at = NOW()
             ");
 
@@ -525,6 +527,7 @@ function syncOltDevices(PDO $pdo, ?int $oltId = null): array
                     $onu['last_online_time'],
                     $onu['last_offline_time'],
                     $onu['uptime_seconds'],
+                    $onu['status'],
                 ]);
             }
 
@@ -800,5 +803,73 @@ function autoMatchOnuCustomers(PDO $pdo): array
         'mac_sources_loaded' => count($macMap),
         'matched_total' => $matched,
         'matched_tanpa_nama_na' => $matchedNa,
+    ];
+}
+
+
+function cleanupStaleOnus(PDO $pdo, int $daysThreshold = 15): array
+{
+    ensureOltTables($pdo);
+    $cutoffSeconds = $daysThreshold * 86400;
+
+    // Ambil waktu referensi terbaru per OLT (mengantisipasi jam internal OLT yang tidak sinkron NTP)
+    $oltRefTimes = [];
+    $refRows = $pdo->query("
+        SELECT olt_id, MAX(STR_TO_DATE(last_online_time, '%Y-%m-%d %H:%i:%s')) AS max_olt_time
+        FROM olt_onus
+        WHERE last_online_time != '' AND last_online_time != '0000-00-00 00:00:00'
+        GROUP BY olt_id
+    ")->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($refRows as $rr) {
+        if (!empty($rr['max_olt_time'])) {
+            $oltRefTimes[(int)$rr['olt_id']] = strtotime($rr['max_olt_time']);
+        }
+    }
+
+    $offlineOnus = $pdo->query("
+        SELECT u.*, o.name AS olt_name
+        FROM olt_onus u
+        JOIN olts o ON u.olt_id = o.id
+        WHERE u.status != 'Online' AND o.is_active = 1
+    ")->fetchAll(PDO::FETCH_ASSOC);
+
+    $deleted = [];
+    $errors = [];
+
+    foreach ($offlineOnus as $u) {
+        $isStale = false;
+        $ageDays = 0;
+        $oltId = (int)$u['olt_id'];
+        $offStr = trim((string)($u['last_offline_time'] ?? ''));
+
+        if ($offStr !== '' && $offStr !== '0000-00-00 00:00:00') {
+            $offTs = strtotime($offStr);
+            $refTs = $oltRefTimes[$oltId] ?? time();
+            if ($offTs && $refTs > $offTs && ($refTs - $offTs) >= $cutoffSeconds) {
+                $isStale = true;
+                $ageDays = (int)floor(($refTs - $offTs) / 86400);
+            }
+        } elseif (!empty($u['offline_since'])) {
+            $sinceTs = strtotime((string)$u['offline_since']);
+            if ($sinceTs && (time() - $sinceTs) >= $cutoffSeconds) {
+                $isStale = true;
+                $ageDays = (int)floor((time() - $sinceTs) / 86400);
+            }
+        }
+
+        if ($isStale) {
+            $res = deleteOnuFromOlt($pdo, (int)$u['id']);
+            if ($res['ok']) {
+                $deleted[] = "{$u['olt_name']} {$u['pon_onu_key']} ({$u['onu_name']} / {$u['mac_address']}, offline {$ageDays} hari)";
+            } else {
+                $errors[] = "{$u['olt_name']} {$u['pon_onu_key']}: {$res['message']}";
+            }
+        }
+    }
+
+    return [
+        'deleted_count' => count($deleted),
+        'deleted' => $deleted,
+        'errors' => $errors,
     ];
 }
