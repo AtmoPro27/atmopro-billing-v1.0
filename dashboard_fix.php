@@ -23,7 +23,7 @@ $pdo = Database::getInstance()->getConnection();
     $income_month = $stmt->fetch()['total'];
     
     // PPPoE online dari cache
-    $pppoe_online = (int) @file_get_contents('/tmp/pppoe_online_count.txt');
+    $pppoe_online = (int) @file_get_contents('/tmp/pppoe_online_count_' . md5(__DIR__) . '.txt');
     
     // Pelanggan baru bulan ini (berdasarkan created_at)
     $stmt = $pdo->query("SELECT COUNT(*) as total FROM pelanggan WHERE MONTH(created_at) = MONTH(CURDATE()) AND YEAR(created_at) = YEAR(CURDATE())");
@@ -196,9 +196,9 @@ include 'includes/header.php';
                 <div class="card-body style="padding: 15px !important;">
                     <i class="fas fa-wifi fa-2x mb-1"></i>
                     <h4 class="mb-0">
-                        <?= number_format((int) @file_get_contents('/tmp/pppoe_reguler.txt')) ?>
+                        <?= number_format((int) @file_get_contents('/tmp/pppoe_reguler_' . md5(__DIR__) . '.txt')) ?>
                         <small class="text-white-50">/</small>
-                        <?= number_format((int) @file_get_contents('/tmp/pppoe_khusus.txt')) ?>
+                        <?= number_format((int) @file_get_contents('/tmp/pppoe_khusus_' . md5(__DIR__) . '.txt')) ?>
                     </h4>
                     <small>PPPoE Online (Reg/Khusus)</small>
                 </div>

@@ -72,9 +72,9 @@ $total_reguler = count(array_unique($online_reguler));
 $total_khusus = count(array_unique($online_khusus));
 
 // Simpan cache
-file_put_contents('/tmp/pppoe_online_count.txt', $total_online);
-file_put_contents('/tmp/pppoe_reguler.txt', $total_reguler);
-file_put_contents('/tmp/pppoe_khusus.txt', $total_khusus);
+file_put_contents('/tmp/pppoe_online_count_' . md5(dirname(__DIR__)) . '.txt', $total_online);
+file_put_contents('/tmp/pppoe_reguler_' . md5(dirname(__DIR__)) . '.txt', $total_reguler);
+file_put_contents('/tmp/pppoe_khusus_' . md5(dirname(__DIR__)) . '.txt', $total_khusus);
 
 echo date('[Y-m-d H:i:s]') . " Total PPPoE Online (Billing): $total_online (Reguler: $total_reguler, Khusus: $total_khusus)\n";
 ?>
