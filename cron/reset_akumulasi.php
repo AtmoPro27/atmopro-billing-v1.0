@@ -14,10 +14,7 @@ $stmt = $pdo->query("
 
 $reset = 0;
 while ($row = $stmt->fetch()) {
-    // Reset total_online_seconds
-    $pdo->prepare("UPDATE pelanggan SET total_online_seconds = 0 WHERE id = ?")
-        ->execute([$row['id']]);
-
+    // Catatan: reset total_online_seconds & last_uptime sudah ditangani oleh reset_online_time.php pada pukul 00:01
     // Reset total_bytes untuk bulan ini
     $pdo->prepare("UPDATE pelanggan_traffic SET total_bytes = 0 WHERE pelanggan_id = ? AND bulan = DATE_FORMAT(NOW(), '%Y-%m')")
         ->execute([$row['id']]);
