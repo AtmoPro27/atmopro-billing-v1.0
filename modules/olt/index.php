@@ -273,9 +273,9 @@ include __DIR__ . '/../../includes/header.php';
                             </div>
                             <div class="text-end">
                                 <?php if ($o['last_status'] === 'ok'): ?>
-                                    <span class="badge bg-success">Terhubung</span>
+                                    <span class="badge bg-success">Online</span>
                                 <?php else: ?>
-                                    <span class="badge bg-danger" title="<?= htmlspecialchars($o['last_error'] ?? '') ?>">Error</span>
+                                    <span class="badge bg-danger" title="<?= htmlspecialchars($o['last_error'] ?? '') ?>">Offline</span>
                                 <?php endif; ?>
                                 <?php if ($canManageOlt): ?>
                                     <button type="button" class="btn btn-link btn-sm p-0 ms-1 text-primary"
