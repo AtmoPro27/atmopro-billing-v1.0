@@ -6,17 +6,17 @@ require_once __DIR__ . "/../includes/routeros_api_new.php";
 
 $pdo = Database::getInstance()->getConnection();
 
-// Ambil semua router aktif
+// Kumpulkan uptime PPPoE aktif dari SEMUA router aktif
 $stmt_router = $pdo->query("SELECT id, nama_router, ip_address, username, password, port_api FROM routers WHERE status = 'active'");
-$routers = $stmt_router->fetchAll();
+$routers = $stmt_router->fetchAll(PDO::FETCH_ASSOC);
 
+$uptime_map = [];
 foreach ($routers as $router) {
     $ip = $router['ip_address'];
     $user = $router['username'];
     $pass = $router['password'];
     $port = (int)($router['port_api'] ?? 8730);
 
-    // Koneksi API
     $API = new RouterosAPI();
     $API->debug = false;
     $API->timeout = 10;
@@ -27,61 +27,71 @@ foreach ($routers as $router) {
         continue;
     }
 
-    // Ambil semua PPP active sekaligus
     $API->write('/ppp/active/print');
     $actives = $API->read();
     $API->disconnect();
 
-    // Buat map: username → uptime (detik)
-    $uptime_map = [];
+    if (!is_array($actives)) continue;
+
     foreach ($actives as $active) {
-        $username = $active['name'] ?? '';
-        $uptime_raw = $active['uptime'] ?? '';
-        
+        $username = trim((string)($active['name'] ?? ''));
+        $uptime_raw = (string)($active['uptime'] ?? '');
+        if ($username === '') continue;
+
         $current_uptime = 0;
-        if (preg_match('/(\d+)w/i', $uptime_raw, $w)) $current_uptime += $w[1] * 604800;
-        if (preg_match('/(\d+)d/i', $uptime_raw, $d)) $current_uptime += $d[1] * 86400;
-        if (preg_match('/(\d+)h/i', $uptime_raw, $h)) $current_uptime += $h[1] * 3600;
-        if (preg_match('/(\d+)m/i', $uptime_raw, $m)) $current_uptime += $m[1] * 60;
-        if (preg_match('/(\d+)s/i', $uptime_raw, $s)) $current_uptime += $s[1];
-        
-        $uptime_map[$username] = $current_uptime;
-    }
+        if (preg_match('/(\d+)w/i', $uptime_raw, $w)) $current_uptime += (int)$w[1] * 604800;
+        if (preg_match('/(\d+)d/i', $uptime_raw, $d)) $current_uptime += (int)$d[1] * 86400;
+        if (preg_match('/(\d+)h/i', $uptime_raw, $h)) $current_uptime += (int)$h[1] * 3600;
+        if (preg_match('/(\d+)m/i', $uptime_raw, $m)) $current_uptime += (int)$m[1] * 60;
+        if (preg_match('/(\d+)s/i', $uptime_raw, $s)) $current_uptime += (int)$s[1];
 
-    // Ambil pelanggan yang pakai router ini
-    $stmt = $pdo->prepare("
-        SELECT p.id, p.id_pelanggan, p.last_uptime
-        FROM pelanggan p
-        LEFT JOIN paket_internet pk ON p.paket_id = pk.id
-        WHERE p.status = 'active' AND pk.router_id = ?
-    ");
-    $stmt->execute([$router['id']]);
-    $customers = $stmt->fetchAll();
-
-    foreach ($customers as $cust) {
-        $username = $cust['id_pelanggan'];
-        $last_uptime = (int)$cust['last_uptime'];
-
-        if (!isset($uptime_map[$username])) continue;
-
-        $current_uptime = $uptime_map[$username];
-
-        if ($last_uptime == 0) {
-            $pdo->prepare("UPDATE pelanggan SET last_uptime = ? WHERE id = ?")
-                ->execute([$current_uptime, $cust['id']]);
-            echo date('[Y-m-d H:i:s]') . " Init {$username}: uptime {$current_uptime}s\n";
-        } else {
-            $delta = $current_uptime - $last_uptime;
-            if ($delta > 0 && $delta < 86400) {
-                $pdo->prepare("UPDATE pelanggan SET total_online_seconds = total_online_seconds + ?, last_uptime = ? WHERE id = ?")
-                    ->execute([$delta, $current_uptime, $cust['id']]);
-                echo date('[Y-m-d H:i:s]') . " Updated {$username}: +{$delta}s\n";
-            } elseif ($delta < 0) {
-                $pdo->prepare("UPDATE pelanggan SET last_uptime = ? WHERE id = ?")
-                    ->execute([$current_uptime, $cust['id']]);
-                echo date('[Y-m-d H:i:s]') . " Reset {$username}: uptime turun\n";
-            }
+        // Jika user muncul di >1 router, ambil uptime terbesar
+        if (!isset($uptime_map[$username]) || $current_uptime > $uptime_map[$username]) {
+            $uptime_map[$username] = $current_uptime;
         }
     }
 }
-?>
+
+$stmt = $pdo->query("SELECT id, id_pelanggan, total_online_seconds, last_uptime FROM pelanggan WHERE status = 'active'");
+$customers = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+$updStmt = $pdo->prepare("UPDATE pelanggan SET total_online_seconds = total_online_seconds + ?, last_uptime = ? WHERE id = ?");
+$syncStmt = $pdo->prepare("UPDATE pelanggan SET last_uptime = ? WHERE id = ?");
+
+$updatedCount = 0;
+foreach ($customers as $cust) {
+    $username = trim((string)$cust['id_pelanggan']);
+    if ($username === '' || !isset($uptime_map[$username])) continue;
+
+    $current_uptime = (int)$uptime_map[$username];
+    $last_uptime = (int)$cust['last_uptime'];
+    $total_sec = (int)$cust['total_online_seconds'];
+
+    if ($last_uptime === 0) {
+        // Sesi pertama setelah reset tgl 21 atau pelanggan baru: tambahkan durasi sesi baru (maks 300s jika sesi sudah lama sebelum reset)
+        $add = min($current_uptime, 300);
+        $updStmt->execute([$add, $current_uptime, $cust['id']]);
+        $updatedCount++;
+    } else {
+        $delta = $current_uptime - $last_uptime;
+        if ($delta > 0 && $delta <= 604800) {
+            // Sesi berlanjut normal
+            $updStmt->execute([$delta, $current_uptime, $cust['id']]);
+            $updatedCount++;
+        } elseif ($delta < 0) {
+            // Pelanggan baru saja reconnect PPPoE: seluruh $current_uptime adalah waktu online baru sejak reconnect!
+            $add = min($current_uptime, 604800);
+            $updStmt->execute([$add, $current_uptime, $cust['id']]);
+            $updatedCount++;
+        } elseif ($total_sec < $current_uptime && $current_uptime <= 2419200) {
+            // Koreksi jika total_online_seconds tertinggal di bawah uptime sesi aktif saat ini (maks 28 hari siklus)
+            $diffFix = $current_uptime - $total_sec;
+            $updStmt->execute([$diffFix, $current_uptime, $cust['id']]);
+            $updatedCount++;
+        } else {
+            $syncStmt->execute([$current_uptime, $cust['id']]);
+        }
+    }
+}
+
+echo date('[Y-m-d H:i:s]') . " Selesai update waktu online: {$updatedCount} pelanggan diperbarui (dari " . count($uptime_map) . " sesi PPPoE aktif).\n";
