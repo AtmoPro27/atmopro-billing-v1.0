@@ -674,7 +674,7 @@ setInterval(updateJam, 1000);
         <div>
             <div class="card h-100 border-warning">
                 <div class="card-header bg-warning text-dark"><button type="button" class="btn btn-sm btn-outline-light float-end ms-1" onclick="closePortalPanels()"><i class="fas fa-times"></i></button>
-                    <i class="fas fa-wifi"></i> PENGATURAN WIFI
+                    <i class="fas fa-wifi"></i> PENGATURAN WIFI & PERANGKAT TERHUBUNG
                     <span class="badge bg-<?= $device_status_class ?> float-end">
                         <?= $device_status ?>
                     </span>
