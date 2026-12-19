@@ -64,8 +64,8 @@ foreach ($routers as $router) {
 }
 
 $online_users_list = array_unique($online_users_list);
-file_put_contents('/tmp/pppoe_online_users.txt', implode("\n", $online_users_list));
-file_put_contents('/tmp/pppoe_user_data.json', json_encode($online_data));
+file_put_contents('/tmp/pppoe_online_users_' . md5(dirname(__DIR__)) . '.txt', implode("\n", $online_users_list));
+file_put_contents('/tmp/pppoe_user_data_' . md5(dirname(__DIR__)) . '.json', json_encode($online_data));
 
 $total_online = count($online_users_list);
 $total_reguler = count(array_unique($online_reguler));
