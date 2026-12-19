@@ -1,33 +1,66 @@
 <?php
 session_start();
 if (!isset($_SESSION['portal_login'])) {
+    if (isset($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest') {
+        header('Content-Type: application/json');
+        echo json_encode(['success' => false, 'message' => 'Sesi login berakhir, silakan login ulang.']);
+        exit();
+    }
     header("Location: login.php");
     exit();
 }
 
-include '../includes/header_portal.php';
 require_once '../includes/genieacs_functions.php';
 require_once '../config/database.php';
 $pdo = Database::getInstance()->getConnection();
 
 date_default_timezone_set('Asia/Jakarta');
 
-include_once '../includes/get_jadwal_sholat.php';
-include_once '../includes/get_pengumuman.php';
-
-// Handle AJAX update WiFi dari portal
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) == 'xmlhttprequest') {
+// Handle AJAX update WiFi dari portal (harus sebelum output HTML header_portal.php)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest') {
+    error_reporting(0);
+    ini_set('display_errors', 0);
+    while (ob_get_level()) {
+        ob_end_clean();
+    }
     header('Content-Type: application/json');
-    
-    $deviceId = $_POST['device_id'] ?? '';
-    $parameter = $_POST['parameter'] ?? '';
-    $value = $_POST['value'] ?? '';
-    $pelangganId = $_POST['pelanggan_id'] ?? '';
-    
-    if (empty($deviceId) || empty($parameter)) {
-        echo json_encode(['success' => false, 'message' => 'Parameter tidak lengkap']);
+
+    $deviceId = trim((string)($_POST['device_id'] ?? ''));
+    $parameter = trim((string)($_POST['parameter'] ?? ''));
+    $value = (string)($_POST['value'] ?? '');
+
+    if ($deviceId === '' || $parameter === '' || $value === '') {
+        echo json_encode(['success' => false, 'message' => 'Parameter tidak lengkap atau perangkat belum terhubung GenieACS.']);
         exit;
     }
+
+    $allowedParams = [
+        'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID',
+        'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.KeyPassphrase',
+        'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.KeyPassphrase',
+    ];
+    if (!in_array($parameter, $allowedParams, true)) {
+        echo json_encode(['success' => false, 'message' => 'Parameter tidak diizinkan.']);
+        exit;
+    }
+
+    $result = updateGenieACSParameter($deviceId, $parameter, $value);
+    if (!empty($result['success'])) {
+        $httpCode = (int)($result['code'] ?? 0);
+        $msg = ($httpCode === 202)
+            ? 'Perubahan berhasil dikirim. Akan aktif dalam 5 menit (saat ONT connect).'
+            : 'Berhasil diupdate ke perangkat.';
+        echo json_encode(['success' => true, 'message' => $msg]);
+    } else {
+        $httpCode = (int)($result['code'] ?? 0);
+        echo json_encode(['success' => false, 'message' => "Gagal update (HTTP: {$httpCode}). Pastikan modem/ONT dalam keadaan online."]);
+    }
+    exit;
+}
+
+include '../includes/header_portal.php';
+include_once '../includes/get_jadwal_sholat.php';
+include_once '../includes/get_pengumuman.php';
     
     try {
         $mongo = new MongoDB\Driver\Manager("mongodb://localhost:27017");
@@ -895,7 +928,7 @@ function togglePortalPanel(k){var p=document.getElementById('panel-'+k),c=docume
 const portalCustomerId = '<?= $pelanggan['id_pelanggan'] ?>';
 const portalDeviceId = '<?= $genieacs_device_id ?>';
 const portalSsidPath = 'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID';
-const portalPasswordPath = 'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.KeyPassphrase';
+const portalPasswordPath = 'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.KeyPassphrase';
 
 function portalEditWifi(type) {
     if (type === 'ssid') {
