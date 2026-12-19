@@ -61,27 +61,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_SERVER['HTTP_X_REQUESTED_WI
 include '../includes/header_portal.php';
 include_once '../includes/get_jadwal_sholat.php';
 include_once '../includes/get_pengumuman.php';
-    
-    try {
-        $mongo = new MongoDB\Driver\Manager("mongodb://localhost:27017");
-        $bulk = new MongoDB\Driver\BulkWrite;
-        $bulk->update(
-            ['_id' => $deviceId],
-            ['$set' => ["parameters.$parameter" => $value]],
-            ['multi' => false, 'upsert' => true]
-        );
-        $result = $mongo->executeBulkWrite('genieacs.devices', $bulk);
-        
-        if ($result->getModifiedCount() > 0 || $result->getUpsertedCount() > 0) {
-            echo json_encode(['success' => true, 'message' => 'Berhasil diupdate']);
-        } else {
-            echo json_encode(['success' => false, 'message' => 'Gagal update. Device tidak ditemukan.']);
-        }
-    } catch (Exception $e) {
-        echo json_encode(['success' => false, 'message' => 'Error: ' . $e->getMessage()]);
-    }
-    exit;
-}
 
 $hari_indo = [
     'Sunday' => 'Minggu', 'Monday' => 'Senin', 'Tuesday' => 'Selasa',
