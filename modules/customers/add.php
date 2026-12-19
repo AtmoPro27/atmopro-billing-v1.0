@@ -119,6 +119,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 if ($hari_aktif < $hari_jatuh_tempo) {
                     $hari_terpakai = $hari_jatuh_tempo - $hari_aktif;
                     $tgl_jatuh_tempo_inv = date('Y-m-d 23:59:59', strtotime("$tahun-$bulan-$hari_jatuh_tempo"));
+                } elseif ($hari_aktif == $hari_jatuh_tempo) {
+                    $hari_terpakai = 0;
+                    $tgl_jatuh_tempo_inv = date('Y-m-d 23:59:59', strtotime("$tahun-$bulan-$hari_jatuh_tempo"));
                 } else {
                     $hari_terpakai = max(0, $hari_dalam_bulan - $hari_aktif) + $hari_jatuh_tempo;
                     $tgl_jatuh_tempo_inv = date('Y-m-d 23:59:59', strtotime("+1 month", strtotime("$tahun-$bulan-$hari_jatuh_tempo")));
