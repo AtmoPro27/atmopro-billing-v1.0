@@ -511,7 +511,7 @@ setInterval(updateJam, 1000);
 </style>
 <div style="text-align:center;font-size:.85rem;font-weight:600;color:#374151;margin-bottom:.65rem;"><i class="fas fa-hand-pointer text-primary"></i> Silakan klik menu di bawah ini yang Anda butuhkan</div>
 <div class="portal-menu-grid">
-  <div class="portal-menu-card" id="menu-card-profil" onclick="togglePortalPanel('profil')"><div class="portal-menu-icon" style="background:linear-gradient(135deg,#2563eb,#1d4ed8)"><i class="fas fa-user-circle"></i></div><div class="portal-menu-title">Data Diri</div><div class="portal-menu-sub"><?= htmlspecialchars($pelanggan['nama_paket'] ?? 'Profil & Paket') ?></div></div>
+  <div class="portal-menu-card" id="menu-card-profil" onclick="togglePortalPanel('profil')"><div class="portal-menu-icon" style="background:linear-gradient(135deg,#2563eb,#1d4ed8)"><i class="fas fa-user-circle"></i></div><div class="portal-menu-title">Data Diri & Edit Profil</div><div class="portal-menu-sub"><?= htmlspecialchars($pelanggan['nama_paket'] ?? 'Profil & Paket') ?></div></div>
   <div class="portal-menu-card" id="menu-card-tagihan" onclick="togglePortalPanel('tagihan')"><div class="portal-menu-icon" style="background:linear-gradient(135deg,#10b981,#047857)"><i class="fas fa-file-invoice-dollar"></i></div><div class="portal-menu-title">Tagihan &amp; Pembayaran</div><div class="portal-menu-sub"><?= $tagihan_pending > 0 ? '<span class="text-danger fw-bold">Pending Rp '.number_format($tagihan_pending,0,',','.').'</span>' : '<span class="text-success fw-bold">Lunas</span>' ?></div></div>
   <div class="portal-menu-card" id="menu-card-trafik" onclick="togglePortalPanel('trafik')"><div class="portal-menu-icon" style="background:linear-gradient(135deg,#06b6d4,#0e7490)"><i class="fas fa-chart-line"></i></div><div class="portal-menu-title">Penggunaan Data &amp; Waktu Online</div><div class="portal-menu-sub"><?= htmlspecialchars($device_status) ?> &bull; <?= $traffic_display ?></div></div>
   <div class="portal-menu-card" id="menu-card-wifi" onclick="togglePortalPanel('wifi')"><div class="portal-menu-icon" style="background:linear-gradient(135deg,#f59e0b,#b45309)"><i class="fas fa-wifi"></i></div><div class="portal-menu-title">Pengaturan WiFi & Perangkat Terhubung</div><div class="portal-menu-sub"><?= htmlspecialchars($genieacs_ssid ?: 'Ganti Nama & Sandi') ?></div></div>
@@ -522,7 +522,7 @@ setInterval(updateJam, 1000);
         <div>
             <div class="card h-100">
                 <div class="card-header bg-primary text-white"><button type="button" class="btn btn-sm btn-outline-light float-end ms-1" onclick="closePortalPanels()"><i class="fas fa-times"></i></button>
-                    <i class="fas fa-user-circle"></i> Data Diri & Paket
+                    <i class="fas fa-user-circle"></i> Data Diri & Edit Profil & Paket
                     <a href="profil.php" class="btn btn-sm btn-light float-end">Edit Profil</a>
                 </div>
                 <div class="card-body">
