@@ -43,7 +43,7 @@ $settings = [];
 foreach ($stmt->fetchAll() as $row) {
     $settings[$row['key_setting']] = $row['value'];
 }
-$company_name    = $settings['company_name'] ?? 'Billing System';
+$company_name    = $settings['company_name'] ?? 'Klasnet';
 $company_tagline = $settings['company_tagline'] ?? '';
 $company_address = $settings['company_address'] ?? '';
 $company_phone   = $settings['company_phone'] ?? '';
@@ -79,7 +79,7 @@ $html = '
 <style>
     @page { margin: 0; }
     body, td, .small, .bold, span, div, table, tr {
-        font-family: "DejaVu Sans Mono", "DejaVu Sans", monospace;
+        font-family: Courier, monospace;
         font-size: 9px;
         font-weight: bold;
         color: #000;
@@ -140,7 +140,8 @@ $html = '
 </html>';
 
 $options = new Options();
-$options->set('isRemoteEnabled', true);
+$options->set('isRemoteEnabled', false);
+$options->set('isFontSubsettingEnabled', false);
 $options->set('chroot', realpath(__DIR__ . '/../../'));
 $options->set('isHtml5ParserEnabled', true);
 
