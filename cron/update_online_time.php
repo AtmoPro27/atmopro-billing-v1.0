@@ -45,7 +45,6 @@ foreach ($routers as $router) {
         if (preg_match('/(\d+)m/i', $uptime_raw, $m)) $current_uptime += (int)$m[1] * 60;
         if (preg_match('/(\d+)s/i', $uptime_raw, $s)) $current_uptime += (int)$s[1];
 
-        // Jika user muncul di >1 router, ambil uptime terbesar
         if (!isset($uptime_map[$username]) || $current_uptime > $uptime_map[$username]) {
             $uptime_map[$username] = $current_uptime;
         }
@@ -65,28 +64,22 @@ foreach ($customers as $cust) {
 
     $current_uptime = (int)$uptime_map[$username];
     $last_uptime = (int)$cust['last_uptime'];
-    $total_sec = (int)$cust['total_online_seconds'];
 
     if ($last_uptime === 0) {
-        // Sesi pertama setelah reset tgl 21 atau pelanggan baru: tambahkan durasi sesi baru (maks 300s jika sesi sudah lama sebelum reset)
+        // Titik awal baru setelah reset tgl 21 atau pelanggan baru: tambahkan durasi baru (maks 300s)
         $add = min($current_uptime, 300);
         $updStmt->execute([$add, $current_uptime, $cust['id']]);
         $updatedCount++;
     } else {
         $delta = $current_uptime - $last_uptime;
         if ($delta > 0 && $delta <= 604800) {
-            // Sesi berlanjut normal
+            // Sesi berlanjut normal sejak pengecekan terakhir
             $updStmt->execute([$delta, $current_uptime, $cust['id']]);
             $updatedCount++;
         } elseif ($delta < 0) {
-            // Pelanggan baru saja reconnect PPPoE: seluruh $current_uptime adalah waktu online baru sejak reconnect!
+            // Pelanggan baru saja reconnect PPPoE: seluruh $current_uptime adalah waktu online baru sejak reconnect
             $add = min($current_uptime, 604800);
             $updStmt->execute([$add, $current_uptime, $cust['id']]);
-            $updatedCount++;
-        } elseif ($total_sec < $current_uptime && $current_uptime <= 2419200) {
-            // Koreksi jika total_online_seconds tertinggal di bawah uptime sesi aktif saat ini (maks 28 hari siklus)
-            $diffFix = $current_uptime - $total_sec;
-            $updStmt->execute([$diffFix, $current_uptime, $cust['id']]);
             $updatedCount++;
         } else {
             $syncStmt->execute([$current_uptime, $cust['id']]);
